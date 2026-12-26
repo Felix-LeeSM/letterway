@@ -118,7 +118,6 @@ func penpals(ctx context.Context, mux *http.ServeMux, accounts store.Store) erro
 	}
 	worker.World.Model = model
 	ledger := billing.Ledger{Pool: accounts.Pool, Rates: rates, Reevaluate: worker.ReevaluateBudgetHolds}
-	api.Budget = ledger
 	worker.World.Client = gemini.New(ledger, key)
 	httpapi.Controls{API: api, Ledger: ledger, Worker: worker}.Register(mux)
 	go ledger.Maintain(ctx)

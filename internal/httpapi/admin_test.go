@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,6 +102,50 @@ VALUES('world_tick','world_tick_manual','{"private":"SECRET"}','a',1,1,'test','f
 			if res.Code != 200 || !strings.Contains(res.Body.String(), `"workerEnabled":true`) {
 				t.Fatalf("workerEnabled=true missing: %d %s", res.Code, res.Body.String())
 			}
+		}
+	}
+}
+
+func TestAuditRetriedReplyCountsUniqueInputs(t *testing.T) {
+	ctx := t.Context()
+	p := dbtest.Open(t)
+	if _, err := p.Exec(ctx, `INSERT INTO users(id,is_admin) VALUES(2,true);
+INSERT INTO threads(id,user_id,persona_id) VALUES(10,2,'a');
+INSERT INTO letters(id,thread_id,seq,sender,paragraphs,original_text,deliver_at,delivered_at) VALUES(100,10,1,'user','[["hi"]]','hi',now(),now());
+INSERT INTO reply_jobs(id,thread_id,scheduled_write_at,deliver_at,status) VALUES(20,10,now(),now(),'scheduled');
+INSERT INTO reply_job_inputs(job_id,thread_id,letter_id) VALUES(20,10,100);
+INSERT INTO ai_budget_ledger(purpose,trigger_reason,involved_user_id,thread_id,persona_id,ref_id,attempt_no,model,tier,reserved_micros)
+VALUES('reply','user_letter_reply',2,10,'a',20,1,'test','flex',12),
+      ('reply','user_letter_reply_retry',2,10,'a',20,2,'test','flex',12)`); err != nil {
+		t.Fatal(err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))
+	if _, err := p.Exec(ctx, "INSERT INTO sessions VALUES($1,2,now(),now()+interval '1 hour')", auth.Digest(token)); err != nil {
+		t.Fatal(err)
+	}
+	a := API{Accounts: store.Store{Pool: p}, Mail: mail.Store{Pool: p}, World: public.Store{Pool: p}, Budget: billing.Ledger{Pool: p}}
+	mux := http.NewServeMux()
+	a.RegisterAudit(mux, [16]persona.Sheet{}, false)
+	req := httptest.NewRequestWithContext(ctx, "GET", "/api/admin/llm-calls", nil)
+	req.Header.Set("Cookie", sessionCookie+"="+token)
+	res := httptest.NewRecorder()
+	mux.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
+	}
+	var rows []struct {
+		Reason  string `json:"reason"`
+		Letters int    `json:"letters"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("got %d rows, want 2", len(rows))
+	}
+	for _, row := range rows {
+		if row.Letters != 1 {
+			t.Fatalf("reason=%s letters=%d, want 1", row.Reason, row.Letters)
 		}
 	}
 }

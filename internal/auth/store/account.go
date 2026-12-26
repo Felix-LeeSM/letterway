@@ -49,7 +49,10 @@ func (s Store) Bootstrap(ctx context.Context, token string) error {
  SELECT $1,now()+interval '15 minutes',true
  WHERE NOT EXISTS(SELECT FROM users)
  AND NOT EXISTS(SELECT FROM invite_codes WHERE bootstrap AND expires_at>now())`, auth.Digest(token))
-		if err != nil || tag.RowsAffected() != 1 {
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
 			return ErrDenied
 		}
 		return nil
@@ -142,12 +145,18 @@ func consume(ctx context.Context, tx pgx.Tx, hash, handle []byte) (int64, error)
 	err = tx.QueryRow(ctx, `INSERT INTO users(passkey_handle,is_admin)
  SELECT $2,bootstrap FROM invite_codes WHERE code_hash=$1 AND used_at IS NULL AND expires_at>clock_timestamp()
  AND (NOT bootstrap OR NOT EXISTS(SELECT FROM users)) RETURNING id`, hash, handle).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrDenied
+	}
 	if err != nil {
 		return 0, err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE invite_codes SET used_at=clock_timestamp(),used_by=$2
  WHERE code_hash=$1 AND used_at IS NULL AND expires_at>clock_timestamp()`, hash, id)
-	if err != nil || tag.RowsAffected() != 1 {
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() != 1 {
 		return 0, ErrDenied
 	}
 	return id, nil
@@ -166,10 +175,16 @@ func (s Store) Finish(ctx context.Context, u User, c *webauthn.Credential, hash 
 			}
 			_, err = tx.Exec(ctx, `INSERT INTO passkey_credentials(id,user_id,public_key,credential,sign_count)
  VALUES ($1,$2,$3,$4,$5)`, c.ID, u.ID, c.PublicKey, c, c.Authenticator.SignCount)
+			if isConstraintError(err) {
+				return ErrDenied
+			}
 		} else {
 			tag, e := tx.Exec(ctx, `UPDATE passkey_credentials SET credential=$1,sign_count=$2
  WHERE id=$3 AND user_id=$4 AND (sign_count=0 OR sign_count<$2)`, c, c.Authenticator.SignCount, c.ID, u.ID)
-			if e != nil || tag.RowsAffected() != 1 {
+			if e != nil {
+				return e
+			}
+			if tag.RowsAffected() != 1 {
 				return ErrDenied
 			}
 		}

@@ -328,14 +328,19 @@ func (s Store) JobInputCounts(ctx context.Context, refs []JobInputRef) (map[JobI
 	if len(refs) == 0 {
 		return out, nil
 	}
-	jobIDs := make([]int64, len(refs))
-	threadIDs := make([]int64, len(refs))
-	for i, ref := range refs {
-		jobIDs[i] = ref.JobID
-		threadIDs[i] = ref.ThreadID
+	seen := make(map[JobInputRef]struct{}, len(refs))
+	jobIDs := make([]int64, 0, len(refs))
+	threadIDs := make([]int64, 0, len(refs))
+	for _, ref := range refs {
+		if _, dup := seen[ref]; dup {
+			continue
+		}
+		seen[ref] = struct{}{}
+		jobIDs = append(jobIDs, ref.JobID)
+		threadIDs = append(threadIDs, ref.ThreadID)
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT i.job_id,i.thread_id,count(*)::int
-FROM reply_job_inputs i JOIN unnest($1::bigint[],$2::bigint[]) AS q(job_id,thread_id)
+FROM reply_job_inputs i JOIN (SELECT DISTINCT job_id,thread_id FROM unnest($1::bigint[],$2::bigint[]) AS u(job_id,thread_id)) AS q
 ON i.job_id=q.job_id AND i.thread_id=q.thread_id
 GROUP BY i.job_id,i.thread_id`, jobIDs, threadIDs)
 	if err != nil {
