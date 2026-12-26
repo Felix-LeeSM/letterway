@@ -6,7 +6,7 @@ import {
 	normalizeStoredDraft,
 	parseAccountDraftKey,
 	shouldPersistDraft
-} from './domain/drafts.ts';
+} from '#lib/domain/drafts.ts';
 import {
 	clearDraft,
 	clearStoredDrafts,
@@ -14,7 +14,7 @@ import {
 	readAccountDrafts,
 	readDraft,
 	writeDraft
-} from './drafts.ts';
+} from './draftStorage.ts';
 
 function fakeStorage(initial: Record<string, string> = {}): DraftStorage {
 	const map = new Map<string, string>(Object.entries(initial));

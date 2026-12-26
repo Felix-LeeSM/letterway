@@ -1,5 +1,9 @@
 <script lang="ts">
 import { ArrowRight, BookOpen, ChevronLeft, Compass, Fingerprint, Mail } from '@lucide/svelte';
+import { ActionBar } from '#lib/components/ui/action-bar/index.ts';
+import { Badge } from '#lib/components/ui/badge/index.ts';
+import { Button } from '#lib/components/ui/button/index.ts';
+import { Card } from '#lib/components/ui/card/index.ts';
 import Photo from '#lib/components/ui/Photo.svelte';
 
 interface Props {
@@ -24,21 +28,16 @@ let {
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col bg-canvas">
-	<header class="flex min-h-13 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-card px-4 py-2">
+	<ActionBar class="min-h-13 bg-card py-2">
 		<div class="flex min-w-0 items-center gap-1.5">
 			{#if preview && onBack}
-				<button
-					type="button"
-					class="icon-btn -ml-2 shrink-0"
-					aria-label="내 프로필로"
-					onclick={onBack}
-				>
+				<Button variant="ghost" size="icon" class="-ml-2" aria-label="내 프로필로" onclick={onBack}>
 					<ChevronLeft size={22} strokeWidth={2.2} aria-hidden="true" />
-				</button>
+				</Button>
 			{/if}
 			<span class="pp-serif text-base font-bold tracking-wide text-ink-1">heyagent</span>
 		</div>
-	</header>
+	</ActionBar>
 
 	<div class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-5 overflow-y-auto px-4 pt-6 pb-8">
 		{#if error}
@@ -48,7 +47,7 @@ let {
 		{/if}
 
 		<section class="grid gap-2.5">
-			<h1 class="pp-serif whitespace-pre-line text-[1.5rem] leading-[1.35] font-bold tracking-tight text-ink-1 [overflow-wrap:anywhere]">
+			<h1 class="pp-serif whitespace-pre-line text-2xl leading-[1.35] font-bold tracking-tight text-ink-1 [overflow-wrap:anywhere]">
 				{"AI와 천천히 펜팔하며\n일본어 · 영어 익히기"}
 			</h1>
 			<p class="mt-2.5 text-sm leading-relaxed text-ink-2 [overflow-wrap:anywhere]">
@@ -56,7 +55,7 @@ let {
 			</p>
 		</section>
 
-		<article class="overflow-hidden rounded-panel border border-hairline bg-card">
+		<article class="grid min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden rounded-panel border border-hairline bg-card text-card-foreground">
 			<div class="pp-airmail-edge w-full" aria-hidden="true"></div>
 			<div class="grid gap-2.5 p-3.5">
 				<div class="flex min-w-0 items-center justify-between gap-2 border-b border-hairline pb-2.5">
@@ -74,9 +73,7 @@ let {
 							</span>
 						</div>
 					</div>
-					<span class="shrink-0 rounded-full bg-tile px-2 py-0.5 text-micro font-bold text-ink-2">
-						도착한 편지
-					</span>
+					<Badge tone="neutral" class="text-micro">도착한 편지</Badge>
 				</div>
 
 				<p lang="ja" class="pp-letter-font py-0.5 text-sm leading-7 text-ink-1 [overflow-wrap:anywhere]">
@@ -89,7 +86,7 @@ let {
 			</div>
 		</article>
 
-		<section class="grid gap-2.5 rounded-panel border border-hairline bg-card p-4" aria-label="이용 방법">
+		<Card variant="bordered" class="gap-2.5 rounded-panel p-4" aria-label="이용 방법">
 			<h2 class="text-caption font-bold text-ink-1">이런 식으로 써요</h2>
 			<ol class="grid gap-3">
 				<li class="flex min-w-0 items-start gap-3">
@@ -120,36 +117,28 @@ let {
 					</div>
 				</li>
 			</ol>
-		</section>
+		</Card>
 
 		{#if preview && onBack}
-			<button
-				type="button"
-				class="flex min-h-12 w-full cursor-pointer items-center justify-center gap-1.5 rounded-tile bg-accent px-4 text-body font-bold text-on-accent transition-colors hover:bg-accent-hover"
-				onclick={onBack}
-			>
+			<Button class="min-h-12 w-full rounded-tile text-body" onclick={onBack}>
 				<span>내 프로필로 돌아가기</span>
-			</button>
+			</Button>
 		{:else}
 			<div class="grid gap-2">
-				<button
-					type="button"
-					class="flex min-h-12 w-full cursor-pointer items-center justify-center gap-1.5 rounded-tile bg-accent px-4 text-body font-bold text-on-accent transition-colors hover:bg-accent-hover"
-					onclick={onStart}
-				>
+				<Button class="min-h-12 w-full rounded-tile text-body" onclick={onStart}>
 					<span>시작하기</span>
 					<ArrowRight size={17} strokeWidth={2.2} aria-hidden="true" />
-				</button>
+				</Button>
 				{#if onLogin}
-					<button
-						type="button"
-						class="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-tile border border-hairline bg-card px-4 text-sm font-bold text-ink-1 transition-colors hover:bg-tile disabled:cursor-default disabled:opacity-60"
+					<Button
+						variant="outline"
+						class="min-h-11 w-full rounded-tile text-sm"
 						disabled={!ready || pending}
 						onclick={onLogin}
 					>
 						<Fingerprint size={17} strokeWidth={2.1} aria-hidden="true" />
 						<span>{pending ? '확인 중…' : '패스키로 로그인'}</span>
-					</button>
+					</Button>
 				{/if}
 			</div>
 		{/if}

@@ -21,6 +21,8 @@ host in `*_test.go`, `*.test.ts`, `tests/`, or `testdata/`),
 styles may only pass CSS custom properties; files listed in
 `scripts/ci/tailwind-allowlist.txt` are not migrated yet and the list may only
 shrink),
+`scripts/ci/web-arch.sh` (five-layer frontend imports, `data-slot`, `ui/*` controls,
+zero legacy CSS classes, and zero arbitrary px/hex utilities),
 `scripts/ci/go.sh` (golangci-lint fmt and run with `.golangci.yml`, then
 `go test -race ./...`), `scripts/ci/web.sh` (`web/` check, lint, test, build),
 `scripts/ci/browser.sh` (Playwright layout and computed-style checks over `web/build`),

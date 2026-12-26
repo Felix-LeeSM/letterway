@@ -33,7 +33,7 @@ L0  web/src/lib/domain/*.ts                            (pure rules, formatters, 
 | Layer | Directory | Owns | Forbidden imports |
 | --- | --- | --- | --- |
 | `L0` | `web/src/lib/domain/` | Pure domain types, filtering, time/money formatting, and ViewModel projections taking explicit timestamps | `platform`, `ui`, `components`, `state`, `screens`, `routes`, `svelte`, `$app`, clock, storage, network, DOM |
-| `L1` | `web/src/lib/platform/`, `web/src/lib/ui/` | Thin browser and network adapters (`http`, `passkey`, `draftStorage`, `imageResize`) and UI foundation (`cn`, `motion`, `topLayerFrame`, `toast`) | `components`, `state`, `screens`, `routes` |
+| `L1` | `web/src/lib/platform/`, `web/src/lib/ui/` | Thin HTTP transport (`http.ts`), typed domain client (`apiClient.ts`), browser adapters (`passkey`, `draftStorage`, `imageResize`), and UI foundation (`cn`, `motion`, `topLayerFrame`, `toast`) | `components`, `state`, `screens`, `routes` |
 | `L2` | `web/src/lib/components/ui/` | Domain-blind `shadcn-svelte` primitives (`data-slot`, `tv()`, `cn()`) plus `ModalDialog`, `Photo`, `ToastLayer`, `ToastHost`, and `BottomSheet` | `domain`, `platform`, `state`, `screens`, `routes` |
 | `L3` | `web/src/lib/state/` | Svelte 5 Runes state controllers accepting `{ api, storage, now }` dependencies and exposing `$derived` ViewModels and action methods | `components`, `screens`, `routes`, Tailwind class strings |
 | `L4` | `web/src/lib/screens/`, `web/src/routes/` | Single-role declarative screens receiving pre-computed ViewModels and callbacks, wired by thin route composition roots | `platform` inside `screens/`, raw `<button>`/`<input>`/`<textarea>`/`<select>`/`<dialog>` outside `ui/` |
@@ -100,4 +100,4 @@ Decide where every value is computed using three explicit rules:
 | No explicit `any` | Biome `noExplicitAny` | `web/biome.jsonc` |
 | Single modal primitive (`ModalDialog.svelte`) | `git grep` | `scripts/ci/modal-dialog.sh` |
 | Tailwind cascade and zero unallowlisted `<style>` | Shell check | `scripts/ci/tailwind.sh` |
-| Layer imports, `data-slot`, zero raw controls, zero legacy CSS classes, zero arbitrary px/hex utilities | Shell check (added in issue #98) | `scripts/ci/web-arch.sh` |
+| Layer imports, `apiClient`/`fetch` boundary, `data-slot`, zero raw controls, zero legacy CSS classes, zero arbitrary px/hex utilities | Shell check | `scripts/ci/web-arch.sh` |

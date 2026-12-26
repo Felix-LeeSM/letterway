@@ -118,6 +118,7 @@ assertion, or raising a timeout to get a green run is not a fix.
 | No `t.Skip`; no `it.skip` or `.only` | `forbidigo`; Biome `noSkippedTests`, `noFocusedTests` | `.golangci.yml`, `web/biome.jsonc` |
 | Helpers call `t.Helper()` | `thelper` | `.golangci.yml` |
 | Races | `go test -race ./...` | `scripts/ci/go.sh` |
+| Web 5-layer imports, `data-slot`, `ui/*` controls, zero legacy CSS classes, zero arbitrary px/hex utilities | Shell check | `scripts/ci/web-arch.sh` |
 
 Lift one of these bans only in the PR that needs it, with the reason in the PR
 body, and update this table in the same PR.
