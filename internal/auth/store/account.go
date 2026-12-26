@@ -4,14 +4,25 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var ErrDenied = errors.New("access denied")
+var (
+	ErrDenied   = errors.New("access denied")
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("conflict")
+)
+
+func isConstraintError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "23") || strings.HasPrefix(pgErr.Code, "22"))
+}
 
 type User struct {
 	ID          int64
@@ -51,6 +62,9 @@ func (s Store) Preview(ctx context.Context, hash []byte) (User, error) {
  WHERE code_hash=$1 AND used_at IS NULL AND expires_at>now()
  UNION ALL SELECT user_id,passkey_handle FROM recovery_codes JOIN users ON users.id=user_id
  WHERE code_hash=$1 AND used_at IS NULL AND expires_at>now()`, hash).Scan(&u.ID, &u.Handle)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrDenied
+	}
 	return u, err
 }
 
@@ -61,7 +75,15 @@ func (s Store) Session(ctx context.Context, token string) (auth.Account, error) 
 	}
 	err := s.Pool.QueryRow(ctx, `SELECT id,is_admin FROM users JOIN sessions ON user_id=id
  WHERE token_hash=$1 AND expires_at>now()`, auth.Digest(token)).Scan(&a.ID, &a.Admin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, ErrDenied
+	}
 	return a, err
+}
+
+func (s Store) DeleteSession(ctx context.Context, token string) error {
+	_, err := s.Pool.Exec(ctx, "DELETE FROM sessions WHERE token_hash=$1", auth.Digest(token))
+	return err
 }
 
 func (s Store) Save(ctx context.Context, token string, session *webauthn.SessionData, codeHash []byte) error {
@@ -79,6 +101,9 @@ func (s Store) Take(ctx context.Context, token string) (webauthn.SessionData, []
 	var hash []byte
 	err := s.Pool.QueryRow(ctx, `DELETE FROM ceremonies WHERE token_hash=$1 AND expires_at>now()
  RETURNING session_data,code_hash`, auth.Digest(token)).Scan(&session, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return session, nil, ErrDenied
+	}
 	return session, hash, err
 }
 
@@ -87,7 +112,13 @@ func (s Store) Lookup(ctx context.Context, id, handle []byte) (webauthn.User, er
 	var c webauthn.Credential
 	err := s.Pool.QueryRow(ctx, `SELECT u.id,c.credential FROM users u JOIN passkey_credentials c ON u.id=c.user_id
  WHERE c.id=$1 AND u.passkey_handle=$2`, id, handle).Scan(&u.ID, &c)
-	if err != nil || !bytes.Equal(id, c.ID) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrDenied
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(id, c.ID) {
 		return nil, ErrDenied
 	}
 	u.Credentials = []webauthn.Credential{c}

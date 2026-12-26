@@ -245,16 +245,3 @@ func TestPublication(t *testing.T) {
 	}
 
 }
-
-func TestDensityMix(t *testing.T) {
-	t.Parallel()
-	for seed := range 16 {
-		seen := map[string]bool{}
-		for slot := range 40 {
-			seen[density(int64(slot), seed)] = true
-		}
-		if len(seen) != 3 {
-			t.Fatal(seed, seen)
-		}
-	}
-}

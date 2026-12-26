@@ -106,9 +106,9 @@ func TestReservationGate(t *testing.T) {
 	if _, err := c.Generate(ctx, r); !errors.Is(err, ErrTemporary) || calls.Load() != 1 {
 		t.Fatal(err)
 	}
-	var total int64
-	if err := p.QueryRow(ctx, "SELECT sum(settled_micros)::bigint FROM ai_budget_ledger").Scan(&total); err != nil || total != 4800 {
-		t.Fatal(total, err)
+	var failedOK bool
+	if err := p.QueryRow(ctx, "SELECT status='failed' AND error_code='E_WORLD' AND settled_micros IS NULL AND COALESCE(settled_micros,reserved_micros)=4800 FROM ai_budget_ledger").Scan(&failedOK); err != nil || !failedOK {
+		t.Fatalf("expected failed world ledger entry with conservative reservation: %v %v", failedOK, err)
 	}
 }
 

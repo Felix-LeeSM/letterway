@@ -12,6 +12,7 @@ import (
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
 	"github.com/Felix-LeeSM/heyagent/internal/auth/store"
 	"github.com/Felix-LeeSM/heyagent/internal/db/dbtest"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
 )
 
 func TestNotifications(t *testing.T) {
@@ -27,7 +28,7 @@ INSERT INTO notifications(id,user_id,kind) VALUES(1,1,'delayed'),(2,1,'delivered
 			t.Fatal(err)
 		}
 	}
-	a := API{Accounts: store.Store{Pool: p}}
+	a := API{Accounts: store.Store{Pool: p}, Mail: mail.Store{Pool: p}}
 	mux := http.NewServeMux()
 	a.RegisterAlerts(mux)
 	call := func(user int, method, path string, code int) string {

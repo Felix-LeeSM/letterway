@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Felix-LeeSM/heyagent/internal/budget"
-	billing "github.com/Felix-LeeSM/heyagent/internal/budget/store"
-	"github.com/jackc/pgx/v5"
-
-	"github.com/Felix-LeeSM/heyagent/internal/persona"
-
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
 	"github.com/Felix-LeeSM/heyagent/internal/auth/store"
+	"github.com/Felix-LeeSM/heyagent/internal/budget"
+	billing "github.com/Felix-LeeSM/heyagent/internal/budget/store"
 	"github.com/Felix-LeeSM/heyagent/internal/db/dbtest"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
+	"github.com/Felix-LeeSM/heyagent/internal/persona"
+	public "github.com/Felix-LeeSM/heyagent/internal/world/store"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestControls(t *testing.T) {
@@ -35,7 +35,7 @@ INSERT INTO notifications(id,user_id,kind) VALUES(1,1,'delayed'),(2,1,'delivered
 			t.Fatal(err)
 		}
 	}
-	a := API{Accounts: store.Store{Pool: p}}
+	a := API{Accounts: store.Store{Pool: p}, Mail: mail.Store{Pool: p}, World: public.Store{Pool: p}, Budget: billing.Ledger{Pool: p}}
 	mux := http.NewServeMux()
 	c := Controls{API: a}
 	c.Ledger.Pool = p
@@ -99,7 +99,9 @@ INSERT INTO letters(thread_id,seq,sender,paragraphs,original_text,deliver_at,del
 	if _, err := p.Exec(ctx, "UPDATE reply_jobs SET status='budget_hold' WHERE id=10"); err != nil {
 		t.Fatal(err)
 	}
-	l.SelectInput = func(context.Context, pgx.Tx, int64) (string, int, error) { return "", 0, pgx.ErrNoRows }
+	l.Reevaluate = func(ctx context.Context, tx pgx.Tx, rates budget.Rates, free int64) error {
+		return mail.ResumeBudgetHolds(ctx, tx, rates, free, func(context.Context, pgx.Tx, int64) (string, int, error) { return "", 0, pgx.ErrNoRows })
+	}
 	if err = l.Configure(ctx, 100000, []string{"synthetic"}, false); err == nil {
 		t.Fatal("resume should fail")
 	}

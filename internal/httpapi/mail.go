@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -15,14 +14,13 @@ import (
 	"github.com/Felix-LeeSM/heyagent/internal/photos"
 	"github.com/Felix-LeeSM/heyagent/internal/photos/objectstore"
 	public "github.com/Felix-LeeSM/heyagent/internal/world/store"
-	"github.com/jackc/pgx/v5"
 )
 
 type Mail struct {
 	API
-	Roster [16]persona.Sheet
-	Bucket *objectstore.Bucket
-	Clock  func() time.Time
+	Roster  [16]persona.Sheet
+	Storage objectstore.Store
+	Clock   func() time.Time
 }
 
 func (m Mail) Register(mux *http.ServeMux) {
@@ -36,7 +34,7 @@ func (m Mail) Register(mux *http.ServeMux) {
 			for i, s := range m.Roster {
 				ids[i] = s.PersonaID
 			}
-			if ids.Sync(r.Context(), m.Accounts.Pool, m.Clock(), true) != nil {
+			if m.World.Sync(r.Context(), ids, m.Clock(), true) != nil {
 				unavailable(w)
 				return
 			}
@@ -46,6 +44,7 @@ func (m Mail) Register(mux *http.ServeMux) {
 }
 
 func unavailable(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) }
+
 func (m Mail) find(id string) (persona.Sheet, bool) {
 	for _, s := range m.Roster {
 		if id != "" && s.PersonaID == id {
@@ -57,18 +56,43 @@ func (m Mail) find(id string) (persona.Sheet, bool) {
 
 func (m Mail) people(w http.ResponseWriter, r *http.Request, a auth.Account) {
 	q := r.URL.Query()
-	out := []map[string]any{}
+	targetID := r.PathValue("id")
+	selected := make([]persona.Sheet, 0, len(m.Roster))
+	ids := make([]string, 0, len(m.Roster))
 	for _, s := range m.Roster {
 		p := s.Profile
-		if s.PersonaID == "" || r.PathValue("id") != "" && s.PersonaID != r.PathValue("id") || q.Get("language") != "" && p.PrimaryLanguage != q.Get("language") || q.Get("trait") != "" && !slices.Contains(p.Traits, q.Get("trait")) {
+		if s.PersonaID == "" || targetID != "" && s.PersonaID != targetID || q.Get("language") != "" && p.PrimaryLanguage != q.Get("language") || q.Get("trait") != "" && !slices.Contains(p.Traits, q.Get("trait")) {
 			continue
 		}
-		var status string
-		var fav bool
-		if err := m.Accounts.Pool.QueryRow(r.Context(), `SELECT current_status,EXISTS(SELECT FROM user_favourites WHERE user_id=$1 AND persona_id=$2) FROM persona_world_state WHERE persona_id=$2`, a.ID, s.PersonaID).Scan(&status, &fav); err != nil {
+		selected = append(selected, s)
+		ids = append(ids, s.PersonaID)
+	}
+	if len(selected) == 0 {
+		if targetID != "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		respond(w, []map[string]any{})
+		return
+	}
+	statuses, err := m.World.Statuses(r.Context(), ids)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	favourites, err := m.Mail.Favourites(r.Context(), a.ID, ids)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	out := make([]map[string]any, 0, len(selected))
+	for _, s := range selected {
+		status, ok := statuses[s.PersonaID]
+		if !ok {
 			unavailable(w)
 			return
 		}
+		p := s.Profile
 		interests := make([]string, 0, len(p.Interests))
 		for _, item := range p.Interests {
 			if item.Text != "" {
@@ -88,7 +112,7 @@ func (m Mail) people(w http.ResponseWriter, r *http.Request, a auth.Account) {
 			"quote":        p.ShortQuote.Text,
 			"language":     p.PrimaryLanguage,
 			"status":       status,
-			"favourite":    fav,
+			"favourite":    favourites[s.PersonaID],
 			"traits":       p.Traits,
 			"interests":    interests,
 			"about":        p.AboutMe.Text,
@@ -97,15 +121,11 @@ func (m Mail) people(w http.ResponseWriter, r *http.Request, a auth.Account) {
 			"distance":     p.DistanceKm,
 			"pace":         p.ReplyPaceLabel.Text,
 		}
-		if r.PathValue("id") != "" {
+		if targetID != "" {
 			respond(w, row)
 			return
 		}
 		out = append(out, row)
-	}
-	if r.PathValue("id") != "" {
-		w.WriteHeader(http.StatusNotFound)
-		return
 	}
 	respond(w, out)
 }
@@ -116,11 +136,7 @@ func (m Mail) favourite(w http.ResponseWriter, r *http.Request, a auth.Account) 
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	sql := "DELETE FROM user_favourites WHERE user_id=$1 AND persona_id=$2"
-	if r.Method == http.MethodPut {
-		sql = "INSERT INTO user_favourites(user_id,persona_id) VALUES($1,$2) ON CONFLICT DO NOTHING"
-	}
-	if _, err := m.Accounts.Pool.Exec(r.Context(), sql, a.ID, s.PersonaID); err != nil {
+	if err := m.Mail.SetFavourite(r.Context(), a.ID, s.PersonaID, r.Method == http.MethodPut); err != nil {
 		unavailable(w)
 		return
 	}
@@ -161,7 +177,7 @@ func (m Mail) send(w http.ResponseWriter, r *http.Request, a auth.Account) {
 			text = string(raw)
 			seen = true
 		case "photos":
-			if len(files) >= 2 {
+			if len(files) >= letters.MaxInputPhotos {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -181,10 +197,9 @@ func (m Mail) send(w http.ResponseWriter, r *http.Request, a auth.Account) {
 		return
 	}
 	ctx := r.Context()
-	pool := m.Accounts.Pool
 	var uploads []objectstore.Upload
 	for _, file := range files {
-		if m.Bucket == nil {
+		if m.Storage.Bucket == nil {
 			unavailable(w)
 			return
 		}
@@ -193,96 +208,43 @@ func (m Mail) send(w http.ResponseWriter, r *http.Request, a auth.Account) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		u, err := m.Bucket.Upload(ctx, pool, img)
+		u, err := m.Storage.Upload(ctx, img)
 		if err != nil {
 			unavailable(w)
 			return
 		}
 		uploads = append(uploads, u)
 	}
-	if err := m.save(ctx, s, a.ID, text, uploads); err != nil {
+	if err := m.Mail.SaveUserLetter(ctx, s, a.ID, text, uploads, m.Clock()); err != nil {
 		unavailable(w)
 		return
 	}
 	respond(w, true)
 }
 
-func (m Mail) save(ctx context.Context, s persona.Sheet, user int64, text string, uploads []objectstore.Upload) error {
-	return pgx.BeginFunc(ctx, m.Accounts.Pool, func(tx pgx.Tx) error {
-		var thread, id int64
-		if err := tx.QueryRow(ctx, `INSERT INTO threads(user_id,persona_id) VALUES($1,$2)
-ON CONFLICT(user_id,persona_id) DO UPDATE SET last_activity_at=now() RETURNING id`, user, s.PersonaID).Scan(&thread); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO relationship_state(thread_id,first_letter_at) VALUES($1,now()) ON CONFLICT DO NOTHING", thread); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, `INSERT INTO letters(thread_id,seq,sender,paragraphs,original_text,deliver_at,delivered_at)
-SELECT $1,coalesce(max(seq),0)+1,'user',$2,$3,now(),now() FROM letters WHERE thread_id=$1 RETURNING id`, thread, letters.Split(text), text).Scan(&id); err != nil {
-			return err
-		}
-		for _, u := range uploads {
-			if err := u.Attach(ctx, tx, id); err != nil {
-				return err
-			}
-		}
-		at := m.Clock()
-		_, err := tx.Exec(ctx, `WITH candidate AS (
-SELECT id FROM reply_jobs WHERE thread_id=$1 AND status='queued' AND scheduled_write_at>$3 FOR UPDATE
-), eligible AS (
-SELECT c.id FROM candidate c JOIN reply_job_inputs i ON i.job_id=c.id JOIN letters l ON l.id=i.letter_id
-WHERE NOT EXISTS(SELECT FROM letters pending WHERE pending.thread_id=$1 AND pending.sender='user' AND pending.id!=$2 AND NOT EXISTS(SELECT FROM reply_job_inputs used WHERE used.letter_id=pending.id))
-GROUP BY c.id HAVING count(l.read_at)=0 AND sum(char_length(l.original_text))+$4<=6000
-AND sum((SELECT count(*) FROM letter_photos f WHERE f.letter_id=l.id))+$5<=4)
-INSERT INTO reply_job_inputs(job_id,thread_id,letter_id) SELECT id,$1,$2 FROM eligible`, thread, id, at, len([]rune(text)), len(uploads))
-		if err != nil {
-			return err
-		}
-		return mail.Queue(ctx, tx, thread, s, at)
-	})
-}
-
-const progress = `CASE WHEN j.status='scheduled' THEN 'scheduled' WHEN j.status IN ('failed_hold','budget_hold') OR j.attempt_count>0 THEN 'delayed'
-WHEN j.status IS NOT NULL THEN 'sending' ELSE 'delivered' END`
-const pendingJob = ` LEFT JOIN reply_jobs j ON j.thread_id=t.id AND j.status NOT IN ('delivered','abandoned') `
-
 func (m Mail) inbox(w http.ResponseWriter, r *http.Request, a auth.Account) {
-	rows, err := m.Accounts.Pool.Query(r.Context(), `SELECT t.persona_id,t.unread_count,`+progress+`,t.last_activity_at,
-CASE WHEN j.status='scheduled' THEN j.deliver_at END,
-coalesce((SELECT left(original_text,120) FROM letters WHERE thread_id=t.id AND delivered_at IS NOT NULL ORDER BY seq DESC LIMIT 1),''),
-EXISTS(SELECT FROM letter_photos f WHERE f.letter_id=(SELECT id FROM letters WHERE thread_id=t.id AND delivered_at IS NOT NULL ORDER BY seq DESC LIMIT 1))
-FROM threads t`+pendingJob+`WHERE t.user_id=$1 ORDER BY (t.unread_count>0) DESC,t.last_activity_at DESC,t.id`, a.ID)
+	rows, err := m.Mail.ListInbox(r.Context(), a.ID)
 	if err != nil {
 		unavailable(w)
 		return
 	}
-	out := []map[string]any{}
-	var id, state, preview string
-	var unread int
-	var lastAt time.Time
-	var due *time.Time
-	var hasPhoto bool
-	_, err = pgx.ForEachRow(rows, []any{&id, &unread, &state, &lastAt, &due, &preview, &hasPhoto}, func() error {
-		s, _ := m.find(id)
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		s, _ := m.find(row.PersonaID)
 		out = append(out, map[string]any{
-			"personaId": id,
+			"personaId": row.PersonaID,
 			"name":      s.Profile.DisplayName.Text,
 			"city":      s.Profile.CurrentCity.Text,
 			"language":  s.Profile.PrimaryLanguage,
 			"zone":      s.Profile.TimeZone,
 			"distance":  s.Profile.DistanceKm,
-			"preview":   preview,
-			"unread":    unread,
-			"state":     state,
-			"lastAt":    lastAt,
-			"due":       due,
-			"hasPhoto":  hasPhoto,
+			"preview":   row.Preview,
+			"unread":    row.Unread,
+			"state":     row.State,
+			"lastAt":    row.LastAt,
+			"due":       row.Due,
+			"hasPhoto":  row.HasPhoto,
 		})
-		return nil
-	})
-	if err != nil {
-		unavailable(w)
-		return
 	}
 	respond(w, out)
 }
@@ -293,56 +255,22 @@ func (m Mail) thread(w http.ResponseWriter, r *http.Request, a auth.Account) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	ctx := r.Context()
-	var state string
-	var due *time.Time
-	var list []map[string]any
-	err := pgx.BeginFunc(ctx, m.Accounts.Pool, func(tx pgx.Tx) error {
-		var id int64
-		err := tx.QueryRow(ctx, `SELECT t.id,`+progress+`,CASE WHEN j.status='scheduled' THEN j.deliver_at END FROM threads t`+pendingJob+`
-WHERE t.user_id=$1 AND t.persona_id=$2 FOR UPDATE OF t`, a.ID, s.PersonaID).Scan(&id, &state, &due)
-		if errors.Is(err, pgx.ErrNoRows) {
-			state = "empty"
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `SELECT jsonb_build_object('id',l.id::text,'from',l.sender,'body',l.paragraphs,'sent',l.sent_at,'read',l.read_at,
-'photos',ARRAY(SELECT id::text FROM letter_photos WHERE letter_id=l.id ORDER BY id),
-'notes',ARRAY(SELECT jsonb_build_object('id',id::text,'kind',kind,'paragraph',paragraph_index,'sentence',sentence_index) FROM letter_notes WHERE letter_id=l.id AND visible_at<=now()))
-FROM letters l WHERE l.thread_id=$1 AND l.delivered_at IS NOT NULL ORDER BY l.seq`, id)
-		if err != nil {
-			return err
-		}
-		list, err = pgx.CollectRows(rows, pgx.RowTo[map[string]any])
-		return err
-	})
+	view, err := m.Mail.GetThread(r.Context(), a.ID, s.PersonaID)
 	if err != nil {
 		unavailable(w)
 		return
 	}
-	if list == nil {
-		list = []map[string]any{}
-	}
-	respond(w, map[string]any{"state": state, "due": due, "letters": list})
+	respond(w, view)
 }
 
 func (m Mail) read(w http.ResponseWriter, r *http.Request, a auth.Account) {
-	ctx := r.Context()
-	err := pgx.BeginFunc(ctx, m.Accounts.Pool, func(tx pgx.Tx) error {
-		var thread, through int64
-		if err := tx.QueryRow(ctx, `SELECT t.id,l.seq FROM threads t JOIN letters l ON l.thread_id=t.id WHERE t.user_id=$1 AND t.persona_id=$2 AND l.id::text=$3 AND l.delivered_at IS NOT NULL FOR UPDATE OF t`, a.ID, r.PathValue("id"), r.PathValue("letter")).Scan(&thread, &through); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE letters SET read_at=now() WHERE thread_id=$1 AND seq<=$2 AND sender='persona' AND delivered_at IS NOT NULL AND read_at IS NULL`, thread, through); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `UPDATE threads SET unread_count=(SELECT count(*) FROM letters WHERE thread_id=$1 AND sender='persona' AND delivered_at IS NOT NULL AND read_at IS NULL) WHERE id=$1`, thread)
-		return err
-	})
-	if err != nil {
+	err := m.Mail.MarkThreadRead(r.Context(), a.ID, r.PathValue("id"), r.PathValue("letter"))
+	if errors.Is(err, mail.ErrNotFound) {
 		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		unavailable(w)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/Felix-LeeSM/heyagent/internal/budget/store"
 	"github.com/Felix-LeeSM/heyagent/internal/genai/gemini"
@@ -28,28 +25,6 @@ type Worker struct {
 }
 
 var ErrUnavailable = errors.New("world not due")
-
-type scene struct {
-	Status  string `json:"current_status"`
-	Goal    string `json:"active_goal_note"`
-	Episode string `json:"episode_summary"`
-	Tag     string `json:"photo_tag"`
-	Daily   struct {
-		Meal    string `json:"meal_note"`
-		Commute string `json:"commute_note"`
-		Detail  string `json:"small_detail"`
-	} `json:"daily_anchors"`
-}
-
-func (s scene) valid() bool {
-	limits := [...]int{25, 80, 180, 180, 180, 180}
-	for i, v := range []string{s.Status, s.Goal, s.Episode, s.Daily.Meal, s.Daily.Commute, s.Daily.Detail} {
-		if utf8.RuneCountInString(v) > limits[i] || strings.ContainsRune(v, 0) || strings.IndexFunc(v, func(r rune) bool { return unicode.Is(unicode.Hangul, r) }) < 0 {
-			return false
-		}
-	}
-	return true
-}
 
 type run struct {
 	world.Tick
@@ -111,7 +86,7 @@ func (w Worker) prepare(ctx context.Context, i int, mode string, now time.Time) 
 		if err = tx.QueryRow(ctx, "SELECT version FROM persona_world_state WHERE persona_id=$1", r.id).Scan(&r.version); err != nil {
 			return err
 		}
-		r.density = density(now.Unix()/302400, s.DensitySeed)
+		r.density = world.DensityForSlot(now.Unix()/302400, s.DensitySeed)
 		for _, photo := range s.PhotoCatalog {
 			r.tags = append(r.tags, photo.EpisodeTags...)
 		}
@@ -155,7 +130,7 @@ func (w Worker) Tick(ctx context.Context, i int, mode string) error {
 			if err := claim(tx); err != nil {
 				return err
 			}
-			return r.finish(ctx, tx, i, now, scene{}, "E_CONTEXT_OVERFLOW")
+			return r.finish(ctx, tx, i, now, world.Scene{}, world.ErrCodeContextOverflow)
 		})
 	}
 	bounded, cancel := context.WithTimeout(ctx, 150*time.Second)
@@ -167,10 +142,10 @@ func (w Worker) Tick(ctx context.Context, i int, mode string) error {
 	if err != nil && !errors.Is(err, gemini.ErrTemporary) && !errors.Is(err, gemini.ErrResponse) && !errors.Is(err, gemini.ErrConfig) {
 		return err
 	}
-	var out scene
-	code := ""
-	if err != nil || json.Unmarshal(data, &out) != nil || !out.valid() {
-		code = "E_WORLD"
+	var out world.Scene
+	var code world.ErrorCode
+	if err != nil || json.Unmarshal(data, &out) != nil || !out.Valid() {
+		code = world.ErrCodeWorld
 	}
 	if !slices.Contains(r.tags, out.Tag) {
 		out.Tag = ""
@@ -183,7 +158,7 @@ func (w Worker) Tick(ctx context.Context, i int, mode string) error {
 			return ErrUnavailable
 		}
 		if version != r.version {
-			code = "E_WORLD_CONFLICT"
+			code = world.ErrCodeWorldConflict
 			r.version = version
 		}
 		return r.finish(ctx, tx, i, w.Clock(), out, code)
@@ -197,14 +172,14 @@ func (w Worker) Tick(ctx context.Context, i int, mode string) error {
 	return nil
 }
 
-func (r run) finish(ctx context.Context, tx pgx.Tx, i int, at time.Time, out scene, code string) error {
+func (r run) finish(ctx context.Context, tx pgx.Tx, i int, at time.Time, out world.Scene, code world.ErrorCode) error {
 	t := r.Finish(at, i, code == "")
 	var retry *time.Time
 	if !t.Retry.IsZero() {
 		retry = &t.Retry
 	}
 	tag, err := tx.Exec(ctx, `UPDATE persona_world_state SET lease_until=NULL,status=$3,attempt_count=$4,next_tick_at=$5,next_attempt_at=$6,pending_catchup=$7,last_error_code=nullif($8,'')
-WHERE persona_id=$1 AND lease_generation=$2 AND lease_until>$9 AND status!='paused' AND version=$10`, r.id, r.Generation, t.Status, t.Attempts, t.Next, retry, t.Catchup, code, at, r.version)
+WHERE persona_id=$1 AND lease_generation=$2 AND lease_until>$9 AND status!='paused' AND version=$10`, r.id, r.Generation, t.Status, t.Attempts, t.Next, retry, t.Catchup, string(code), at, r.version)
 	if err != nil || tag.RowsAffected() != 1 {
 		return ErrUnavailable
 	}
@@ -247,8 +222,4 @@ func (w Worker) Run(ctx context.Context) {
 		case <-ticks.C:
 		}
 	}
-}
-
-func density(slot int64, seed int) string {
-	return world.Density(uint64((slot*37+int64(seed)*17)%100 + 100))
 }

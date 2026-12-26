@@ -51,7 +51,7 @@ INSERT INTO letter_photos(letter_id,source,object_key,width,height) SELECT i,'us
 	w.World.Clock = func() time.Time { return now }
 	w.World.Roster[0].PersonaID = "a"
 	w.World.Model = "a"
-	l := billing.Ledger{Pool: p, Rates: budget.Rates{"a": {Input: 1000000, Output: 1000000}}, SelectInput: w.SelectInput}
+	l := billing.Ledger{Pool: p, Rates: budget.Rates{"a": {Input: 1000000, Output: 1000000}}, Reevaluate: w.ReevaluateBudgetHolds}
 	call := billing.Call{Model: "a", Ref: 1, Thread: 1, User: 1, Persona: "a", Photos: 2, Reason: "user_letter_reply", Attempt: 1}
 	reserve := func() (string, error) {
 		return l.ReserveWith(ctx, call, func(tx pgx.Tx) error { return j.Read(ctx, tx, []int64{1}) })
@@ -86,7 +86,7 @@ INSERT INTO letter_photos(letter_id,source,object_key,width,height) SELECT i,'us
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = l.Settle(ctx, id, nil); err != nil {
+	if err = l.Settle(ctx, id, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err = j.Fail(ctx, p, ErrLost); err != nil {
@@ -204,6 +204,6 @@ INSERT INTO relationship_facts(user_id,persona_id,thread_id,fact_key,value,sourc
 	assert("SELECT status='scheduled' AND draft_payload IS NOT NULL AND draft_payload::text NOT LIKE '%extra_memory%' AND deliver_at>now()+interval '23 hours' FROM reply_jobs WHERE id=1")
 	assert("SELECT count(*)=1 FROM persona_schedules")
 	assert("SELECT status='retrying' AND attempt_count=1 AND lease_until IS NULL AND next_attempt_at>now() FROM persona_world_state")
-	assert("SELECT count(*)=7 AND count(settled_micros)=7 FROM ai_budget_ledger")
+	assert("SELECT count(*)=7 AND count(*) FILTER(WHERE status='failed')=6 AND count(*) FILTER(WHERE status='settled' AND settled_micros IS NOT NULL)=1 AND count(*) FILTER(WHERE error_code='E_GENERATION')=5 AND count(*) FILTER(WHERE error_code='E_TIMEOUT')=1 FROM ai_budget_ledger")
 	assert("SELECT count(*)=1 AND max(read_at)<(SELECT actual_written_at FROM reply_jobs WHERE id=1) FROM letters WHERE id=1")
 }

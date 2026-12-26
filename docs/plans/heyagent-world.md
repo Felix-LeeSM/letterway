@@ -48,7 +48,7 @@ status: draft
 
 `internal/world/store`는 캐릭터 행을 잠근 뒤 만기 관람을 정산하고 공개 ID와 상태만 조회한다. 미완료 일정은 최대 3건이며 관람 시각 이전의 스냅샷에는 관람 결과가 없다. 틱은 예산과 점유 세대를 함께 확정하고 완료 시 동일 세대와 버전을 확인한다.
 
-`internal/db/world.go#SeedWorld`는 검증된 16인 시트의 고정 순서대로 누락 행만 추가한다. `internal/world/schedule.go#NextSlot`의 기준 시각은 Unix epoch다. 실제 작업 점유와 활동 저장은 워커와 인증 계층이 담당한다.
+`internal/world/store/seed.go#SeedWorld`는 검증된 16인 시트의 고정 순서대로 누락 행만 추가한다. `internal/world/schedule.go#NextSlot`의 기준 시각은 Unix epoch다. 실제 작업 점유와 활동 저장은 워커와 인증 계층이 담당한다.
 
 1. **고정 위상 분산 갱신**: 활성 운영 중에는 캐릭터 16명마다 84시간(3.5일) 주기를 유지하되, `next_tick_at`을 `now + 84h`가 아니라 **고정 기준 시각(epoch) + 캐릭터 고정 오프셋(`idx × 5.25시간`) 모듈로 84시간**으로 계산한다. 덕분에 휴면 복귀나 재시도가 발생해도 16인의 스케줄이 한 시각으로 몰리지 않는다. 만기가 되면 캐릭터 행 락(`SELECT ... FOR UPDATE`) 안에서 만기 관람 예약을 먼저 정산한 뒤 `purpose='world_tick'` 예산을 예약해 Gemini Flex를 1회 호출한다(월 ~130회, 월 ~\$0.25).
 2. **실패 백오프와 이월 시 `pending_catchup` 해제**: 일시 오류나 JSON 검증 실패 시 최대 3회 백오프 재시도(`10분 → 30분 → 2시간`, `status = 'retrying'` 동안 `next_attempt_at <= now` 전 재실행 금지)하고, 3회 재시도가 모두 실패하면 직전 `persona_world_state`를 보존한 채 `status = 'error'`·`pending_catchup = false`·`attempt_count = 0`으로 정리하고 다음 정규 84시간 슬롯(`next_slot(now, idx)`)으로 이월해 무한 과금 루프를 차단한다.

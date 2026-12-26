@@ -3,10 +3,12 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
 	"github.com/Felix-LeeSM/heyagent/internal/photos"
 )
 
@@ -31,23 +33,25 @@ func (m Media) avatar(w http.ResponseWriter, r *http.Request, user auth.Account)
 }
 
 func (m Media) attachment(w http.ResponseWriter, r *http.Request, user auth.Account) {
-	var p photos.Photo
-	var full, thumb string
-	err := m.Accounts.Pool.QueryRow(r.Context(), `SELECT f.source,t.user_id,l.delivered_at IS NOT NULL,f.object_key,coalesce(f.thumb_object_key,f.object_key)
-FROM letter_photos f JOIN letters l ON l.id=f.letter_id JOIN threads t ON t.id=l.thread_id WHERE f.id=$1 AND l.delivered_at<=now()`, r.PathValue("id")).Scan(&p.Source, &p.Owner, &p.Delivered, &full, &thumb)
-	if err != nil {
+	rec, err := m.Mail.LookupPhoto(r.Context(), r.PathValue("id"))
+	if errors.Is(err, mail.ErrNotFound) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	key := rec.Full
 	switch r.URL.Query().Get("size") {
 	case "thumb":
-		full = thumb
+		key = rec.Thumb
 	case "full", "":
 	default:
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	m.serve(w, r, user, p, full)
+	m.serve(w, r, user, rec.Photo, key)
 }
 
 func (m Media) serve(w http.ResponseWriter, r *http.Request, user auth.Account, p photos.Photo, key string) {

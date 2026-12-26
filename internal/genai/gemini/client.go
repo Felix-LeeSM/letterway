@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"time"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/Felix-LeeSM/heyagent/internal/budget"
 	"github.com/Felix-LeeSM/heyagent/internal/budget/store"
+	"github.com/Felix-LeeSM/heyagent/internal/letters"
+	"github.com/Felix-LeeSM/heyagent/internal/world"
 )
 
 var (
@@ -27,11 +30,24 @@ var (
 
 type Client struct {
 	ledger        store.Ledger
+	httpClient    *http.Client
 	endpoint, key string
 }
 
+func defaultHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout:       15 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 func New(l store.Ledger, paidKey string) Client {
-	return Client{ledger: l, endpoint: "https://generativelanguage.googleapis.com/v1beta/models/", key: paidKey}
+	return Client{
+		ledger:     l,
+		httpClient: defaultHTTPClient(),
+		endpoint:   "https://generativelanguage.googleapis.com/v1beta/models/",
+		key:        paidKey,
+	}
 }
 
 type Request struct {
@@ -95,11 +111,15 @@ func (c Client) GenerateWith(ctx context.Context, r Request, claim func(pgx.Tx) 
 	if err != nil {
 		return nil, err
 	}
-	client := &http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	data, usage, err := send(client, req)
+	httpClient := c.httpClient
+	if httpClient == nil {
+		httpClient = defaultHTTPClient()
+	}
+	data, usage, timedOut, err := send(httpClient, req)
+	errCode := failureCode(r.Call.World, ctx, timedOut, err)
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if c.ledger.Settle(settle, id, usage) != nil {
+	if c.ledger.Settle(settle, id, usage, errCode) != nil {
 		return nil, ErrTemporary
 	}
 	if usage != nil {
@@ -119,17 +139,32 @@ func (c Client) GenerateWith(ctx context.Context, r Request, claim func(pgx.Tx) 
 	return data, err
 }
 
-func send(client *http.Client, req *http.Request) ([]byte, *budget.Usage, error) {
+func failureCode(isWorld bool, ctx context.Context, timedOut bool, err error) string {
+	if err == nil {
+		return ""
+	}
+	if timedOut || errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return string(budget.ErrCodeTimeout)
+	}
+	if isWorld {
+		return string(world.ErrCodeWorld)
+	}
+	return string(letters.ErrCodeGeneration)
+}
+
+func send(client *http.Client, req *http.Request) ([]byte, *budget.Usage, bool, error) {
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, nil, ErrTemporary
+		var netErr net.Error
+		timedOut := errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+		return nil, nil, timedOut, ErrTemporary
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == 429 || resp.StatusCode >= 500 {
-		return nil, nil, ErrTemporary
+		return nil, nil, false, ErrTemporary
 	}
 	if resp.StatusCode != 200 {
-		return nil, nil, ErrConfig
+		return nil, nil, false, ErrConfig
 	}
 	var result struct {
 		Candidates []struct {
@@ -148,15 +183,15 @@ func send(client *http.Client, req *http.Request) ([]byte, *budget.Usage, error)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &result) != nil {
-		return nil, nil, ErrResponse
+		return nil, nil, false, ErrResponse
 	}
 	m := result.UsageMetadata
 	if m.ServiceTier != "flex" || m.PromptTokenCount < 1 || m.CandidatesTokenCount < 1 || m.ThoughtsTokenCount < 0 || m.TotalTokenCount != m.PromptTokenCount+m.CandidatesTokenCount+m.ThoughtsTokenCount {
-		return nil, nil, ErrResponse
+		return nil, nil, false, ErrResponse
 	}
 	usage := &budget.Usage{Input: m.PromptTokenCount, Output: m.CandidatesTokenCount, Thinking: m.ThoughtsTokenCount}
 	if len(result.Candidates) != 1 || result.Candidates[0].FinishReason != "STOP" {
-		return nil, usage, ErrResponse
+		return nil, usage, false, ErrResponse
 	}
 	var text []byte
 	for _, p := range result.Candidates[0].Content.Parts {
@@ -165,7 +200,7 @@ func send(client *http.Client, req *http.Request) ([]byte, *budget.Usage, error)
 		}
 	}
 	if !json.Valid(text) {
-		return nil, usage, ErrResponse
+		return nil, usage, false, ErrResponse
 	}
-	return text, usage, nil
+	return text, usage, false, nil
 }

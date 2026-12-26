@@ -6,6 +6,7 @@
 
 * [Agent Workflow](architecture/agent-workflow.md) - GitHub issue/PR workflow, label rules, the subagent review gate, OKF v0.3 document format, the path#anchor reference rule, and document size limits for heyagent.
 * [Testing Principles](architecture/testing.md) - Contract-only test failures, assertion order, test doubles, determinism, expected values, readability, and the lint rules that enforce them in heyagent.
+* [Backend Architecture](architecture/backend-architecture.md) - Four-layer unidirectional Go backend hierarchy, computation ownership, error-code and HTTP-status contracts, lock and lease fencing, world isolation, and automated enforcement.
 * [Web Architecture](architecture/web-architecture.md) - Five-layer unidirectional frontend hierarchy, computation ownership rules, shadcn-svelte Cool Sage design system, and automated CI enforcement for heyagent web/.
 * [heyagent 자연어 값 설계](architecture/persona-text.md) - 정적 캐릭터 YAML의 다국어 산문을 검증하는 NaturalText 타입과 런타임 일반 문자열 경계.
 

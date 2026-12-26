@@ -14,12 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Felix-LeeSM/heyagent/internal/photos/objectstore"
-
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
 	"github.com/Felix-LeeSM/heyagent/internal/auth/store"
 	"github.com/Felix-LeeSM/heyagent/internal/db/dbtest"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
 	"github.com/Felix-LeeSM/heyagent/internal/persona"
+	"github.com/Felix-LeeSM/heyagent/internal/photos/objectstore"
+	public "github.com/Felix-LeeSM/heyagent/internal/world/store"
 )
 
 func TestOwnerMail(t *testing.T) {
@@ -38,7 +39,7 @@ INSERT INTO persona_world_state(persona_id,local_date,next_tick_at) VALUES('a',c
 		}
 	}
 	mux := http.NewServeMux()
-	m := Mail{API: API{Accounts: store.Store{Pool: p}}, Clock: func() time.Time { return time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC) }}
+	m := Mail{API: API{Accounts: store.Store{Pool: p}, Mail: mail.Store{Pool: p}, World: public.Store{Pool: p}}, Clock: func() time.Time { return time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC) }}
 	m.Roster[0] = persona.Sheet{
 		PersonaID: "a",
 		Profile: persona.Profile{
@@ -205,7 +206,7 @@ func TestLetterPhotoUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := Mail{API: API{Accounts: store.Store{Pool: p}}, Bucket: &bucket, Clock: func() time.Time { return time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC) }}
+	m := Mail{API: API{Accounts: store.Store{Pool: p}, Mail: mail.Store{Pool: p}, World: public.Store{Pool: p}}, Storage: objectstore.Store{Bucket: &bucket, Pool: p}, Clock: func() time.Time { return time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC) }}
 	m.Roster[0] = persona.Sheet{PersonaID: "a", Profile: persona.Profile{TimeZone: "Asia/Tokyo", ReplyTempo: "hours_to_day", ScheduleProfile: "weekday_office"}}
 	mux := http.NewServeMux()
 	m.Register(mux)

@@ -11,6 +11,7 @@ import (
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
 	"github.com/Felix-LeeSM/heyagent/internal/auth/store"
 	"github.com/Felix-LeeSM/heyagent/internal/db/dbtest"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
 )
 
 func TestPrivateETag(t *testing.T) {
@@ -28,7 +29,7 @@ INSERT INTO letter_photos(letter_id,source,object_key,thumb_object_key,width,hei
 	}
 	mux := http.NewServeMux()
 	var calls int
-	m := Media{API: API{Accounts: store.Store{Pool: p}}, Avatars: map[string]string{"a": "avatar"}, Get: func(_ context.Context, key string) ([]byte, error) { calls++; return []byte(key), nil }}
+	m := Media{API: API{Accounts: store.Store{Pool: p}, Mail: mail.Store{Pool: p}}, Avatars: map[string]string{"a": "avatar"}, Get: func(_ context.Context, key string) ([]byte, error) { calls++; return []byte(key), nil }}
 	m.Register(mux)
 	tokens := []string{"", base64.RawURLEncoding.EncodeToString(make([]byte, 32)), base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))}
 	for _, id := range []int{1, 2} {

@@ -10,8 +10,11 @@ import (
 
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
 	"github.com/Felix-LeeSM/heyagent/internal/auth/store"
+	billing "github.com/Felix-LeeSM/heyagent/internal/budget/store"
 	"github.com/Felix-LeeSM/heyagent/internal/db/dbtest"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
 	"github.com/Felix-LeeSM/heyagent/internal/persona"
+	public "github.com/Felix-LeeSM/heyagent/internal/world/store"
 )
 
 func TestAuditScope(t *testing.T) {
@@ -42,7 +45,7 @@ VALUES('world_tick','world_tick_manual','{"private":"SECRET"}','a',1,1,'test','f
 			EducationAndWork: persona.NaturalText{Text: "사진 현상소"},
 		},
 	}
-	a := API{Accounts: store.Store{Pool: p}}
+	a := API{Accounts: store.Store{Pool: p}, Mail: mail.Store{Pool: p}, World: public.Store{Pool: p}, Budget: billing.Ledger{Pool: p}}
 	mux := http.NewServeMux()
 	a.RegisterAudit(mux, roster, false)
 	muxEnabled := http.NewServeMux()

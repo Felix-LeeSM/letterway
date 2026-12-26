@@ -7,24 +7,39 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	MaxInputRunes  = 2000
+	MaxInputPhotos = 2
+	MaxBatchRunes  = 6000
+	MaxBatchPhotos = 4
+)
+
 type Input struct {
 	Text   string
 	Photos int
 }
 
 func (l Input) Valid() bool {
-	return l.Photos >= 0 && l.Photos <= 2 && (l.Photos > 0 || strings.TrimSpace(l.Text) != "") && utf8.ValidString(l.Text) && !strings.ContainsRune(l.Text, 0) && utf8.RuneCountInString(l.Text) <= 2000
+	return l.Photos >= 0 && l.Photos <= MaxInputPhotos && (l.Photos > 0 || strings.TrimSpace(l.Text) != "") && utf8.ValidString(l.Text) && !strings.ContainsRune(l.Text, 0) && utf8.RuneCountInString(l.Text) <= MaxInputRunes
+}
+
+func CanMerge(existingRunes, existingPhotos, incomingRunes, incomingPhotos int) bool {
+	if min(existingRunes, existingPhotos, incomingRunes, incomingPhotos) < 0 {
+		return false
+	}
+	return existingRunes+incomingRunes <= MaxBatchRunes && existingPhotos+incomingPhotos <= MaxBatchPhotos
 }
 
 // Prefix consumes letters in ascending thread sequence.
 func Prefix(pending []Input) int {
 	chars, photos := 0, 0
 	for i, l := range pending {
-		chars += utf8.RuneCountInString(l.Text)
-		photos += l.Photos
-		if !l.Valid() || chars > 6000 || photos > 4 {
+		runes := utf8.RuneCountInString(l.Text)
+		if !l.Valid() || !CanMerge(chars, photos, runes, l.Photos) {
 			return i
 		}
+		chars += runes
+		photos += l.Photos
 	}
 	return len(pending)
 }
@@ -83,7 +98,7 @@ type Window struct {
 	History, Episodes, Moments, Letters int
 }
 
-var ErrOverflow = errors.New("E_CONTEXT_OVERFLOW")
+var ErrOverflow = errors.New(string(ErrCodeContextOverflow))
 
 // Count the complete rendered input, keeping optional suffixes and a letter prefix.
 func Fit(w Window, read bool, count func(Window) int) (Window, error) {
@@ -113,5 +128,3 @@ func Fit(w Window, read bool, count func(Window) int) (Window, error) {
 		}
 	}
 }
-
-func WorldFits(tokens int) bool { return tokens >= 0 && tokens <= 4000 }

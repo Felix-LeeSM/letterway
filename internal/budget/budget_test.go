@@ -42,3 +42,41 @@ func TestLimits(t *testing.T) {
 		t.Fatal("mismatched thinking/output rate accepted for thinkingLevel")
 	}
 }
+
+func TestValidateSettings(t *testing.T) {
+	t.Parallel()
+	limit := int64(100)
+	neg := int64(-1)
+	paused := true
+	active := false
+	cases := []struct {
+		name   string
+		limit  *int64
+		models []string
+		paused *bool
+		want   bool
+	}{
+		{"paused empty", &limit, []string{}, &paused, true},
+		{"active matching model", &limit, []string{"gemini-test"}, &active, true},
+		{"nil limit", nil, []string{}, &paused, false},
+		{"nil paused", &limit, []string{}, nil, false},
+		{"nil models", &limit, nil, &paused, false},
+		{"negative limit", &neg, []string{}, &paused, false},
+		{"active without model", &limit, []string{}, &active, false},
+		{"unknown model", &limit, []string{"other"}, &active, false},
+		{"empty model entry", &limit, []string{""}, &paused, false},
+		{"multiple models", &limit, []string{"gemini-test", "other"}, &active, false},
+	}
+	for _, tc := range cases {
+		got, err := ValidateSettings(tc.limit, tc.models, tc.paused, "gemini-test")
+		if (err == nil) != tc.want {
+			t.Errorf("%s: err=%v wantOK=%v", tc.name, err, tc.want)
+		}
+		if tc.want && len(tc.models) > 0 {
+			tc.models[0] = "mutated"
+			if got.Models[0] != "gemini-test" {
+				t.Errorf("%s: returned slice aliased caller input", tc.name)
+			}
+		}
+	}
+}

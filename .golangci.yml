@@ -23,11 +23,21 @@ linters:
         pure-core:
           list-mode: lax
           files:
-            - "**/internal/*/*.go"
-            - "!**/internal/db/*.go"
-            - "!**/internal/httpapi/*.go"
+            - "**/internal/auth/*.go"
+            - "**/internal/budget/*.go"
+            - "**/internal/letters/*.go"
+            - "**/internal/world/*.go"
+            - "**/internal/photos/*.go"
+            - "**/internal/memory/*.go"
+            - "**/internal/persona/*.go"
           deny:
             - pkg: os
+              desc: core packages take I/O results as arguments (internal/AGENTS.md#pure-core)
+            - pkg: os/exec
+              desc: core packages take I/O results as arguments (internal/AGENTS.md#pure-core)
+            - pkg: syscall
+              desc: core packages take I/O results as arguments (internal/AGENTS.md#pure-core)
+            - pkg: net
               desc: core packages take I/O results as arguments (internal/AGENTS.md#pure-core)
             - pkg: net/http
               desc: core packages take I/O results as arguments (internal/AGENTS.md#pure-core)
@@ -41,12 +51,94 @@ linters:
               desc: core packages take randomness as an argument (internal/AGENTS.md#pure-core)
             - pkg: math/rand
               desc: core packages take randomness as an argument (internal/AGENTS.md#pure-core)
+            - pkg: math/rand/v2
+              desc: core packages take randomness as an argument (internal/AGENTS.md#pure-core)
             - pkg: github.com/jackc/pgx
               desc: Postgres access lives in internal/<core>/store (internal/AGENTS.md#pure-core)
             - pkg: github.com/aws
               desc: object storage access lives in internal/photos/objectstore (internal/AGENTS.md#pure-core)
             - pkg: google.golang.org/genai
               desc: Gemini access lives in internal/genai/gemini (internal/AGENTS.md#pure-core)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/httpapi
+              desc: L0 core cannot import L2 httpapi (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/db
+              desc: L0 core cannot import L1 db (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/genai
+              desc: L0 core cannot import L1 genai adapters (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/photos/objectstore
+              desc: L0 core cannot import L1 objectstore (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/auth/store
+              desc: L0 core cannot import L1 store packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/budget/store
+              desc: L0 core cannot import L1 store packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/letters/store
+              desc: L0 core cannot import L1 store packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/world/store
+              desc: L0 core cannot import L1 store packages (docs/architecture/backend-architecture.md#layers)
+        db-layer:
+          list-mode: lax
+          files:
+            - "**/internal/db/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/persona
+              desc: internal/db must not import domain packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/world
+              desc: internal/db must not import domain packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/letters
+              desc: internal/db must not import domain packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/budget
+              desc: internal/db must not import domain packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/auth
+              desc: internal/db must not import domain packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/memory
+              desc: internal/db must not import domain packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/photos
+              desc: internal/db must not import domain packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/httpapi
+              desc: internal/db must not import domain packages (docs/architecture/backend-architecture.md#layers)
+        world-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/world/**/*.go"
+          deny:
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/letters
+              desc: public world packages cannot import private letter packages (docs/architecture/backend-architecture.md#world-isolation)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/memory
+              desc: public world packages cannot import private memory packages (docs/architecture/backend-architecture.md#world-isolation)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/auth
+              desc: public world packages cannot import private auth packages (docs/architecture/backend-architecture.md#world-isolation)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/httpapi
+              desc: public world packages cannot import L2 httpapi (docs/architecture/backend-architecture.md#world-isolation)
+        httpapi-no-db:
+          list-mode: lax
+          files:
+            - "**/internal/httpapi/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: httpapi delegates SQL and transactions to L1 store packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: database/sql
+              desc: httpapi delegates SQL and transactions to L1 store packages (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/db
+              desc: httpapi delegates SQL and transactions to L1 store packages (docs/architecture/backend-architecture.md#layers)
+        store-no-http:
+          list-mode: lax
+          files:
+            - "**/internal/*/store/*.go"
+            - "!$test"
+          deny:
+            - pkg: net/http
+              desc: L1 store packages stay independent of HTTP transport (docs/architecture/backend-architecture.md#layers)
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/httpapi
+              desc: L1 store packages cannot import L2 httpapi (docs/architecture/backend-architecture.md#layers)
+        budget-store-isolation:
+          list-mode: lax
+          files:
+            - "**/internal/budget/store/*.go"
+          deny:
+            - pkg: github.com/Felix-LeeSM/heyagent/internal/letters
+              desc: budget/store uses the Reevaluate hook instead of importing letters (docs/architecture/backend-architecture.md#locks-and-fencing)
         no-mock-frameworks:
           list-mode: lax
           deny:
@@ -58,7 +150,7 @@ linters:
               desc: use real collaborators or an httptest fake (docs/architecture/testing.md#test-doubles)
     forbidigo:
       forbid:
-        - pattern: ^time\.Now$
+        - pattern: ^time\.(Now|Since|Until)$
           msg: receive a clock from cmd/ instead (internal/AGENTS.md#pure-core)
         - pattern: ^(t|b|tb)\.Skip(f|Now)?$
           msg: fix the failing test instead of skipping it (docs/architecture/testing.md#no-skips)
@@ -75,7 +167,11 @@ linters:
       # Only entrypoints under cmd/ read the wall clock and pass it down.
       - path: ^cmd/
         linters: [forbidigo]
-        text: time\.Now
+        text: time\.(Now|Since|Until)
+      # Non-core test files may measure elapsed time against local servers.
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: time\.(Since|Until)
 
 formatters:
   enable:

@@ -55,8 +55,8 @@ func TestBudget(t *testing.T) {
 	if _, err := Fit(initial, false, func(Window) int { return -1 }); err == nil {
 		t.Fatal("unknown cost")
 	}
-	if !WorldFits(4000) || WorldFits(4001) || WorldFits(-1) {
-		t.Fatal("world budget")
+	if !CanMerge(4000, 2, 2000, 2) || CanMerge(4001, 2, 2000, 2) || CanMerge(4000, 3, 0, 2) || CanMerge(-1, 0, 1, 0) {
+		t.Fatal("merge bounds")
 	}
 }
 

@@ -14,10 +14,7 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-type Static struct {
-	Full, Thumb   string
-	Width, Height int
-}
+type Static = photos.Static
 
 var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
@@ -27,7 +24,12 @@ func Prepare(person, id string, raw []byte, avatar bool) (Static, photos.Images,
 		return Static{}, photos.Images{}, errStorage
 	}
 	base := fmt.Sprintf("personas/%s/%s/", person, id)
-	return Static{base + fmt.Sprintf("%x.jpg", sha256.Sum256(img.Full)), base + fmt.Sprintf("%x.jpg", sha256.Sum256(img.Thumbnail)), img.Width, img.Height}, img, nil
+	return Static{
+		Full:   base + fmt.Sprintf("%x.jpg", sha256.Sum256(img.Full)),
+		Thumb:  base + fmt.Sprintf("%x.jpg", sha256.Sum256(img.Thumbnail)),
+		Width:  img.Width,
+		Height: img.Height,
+	}, img, nil
 }
 
 func (b Bucket) SyncPhoto(ctx context.Context, person, id string, raw []byte, avatar bool) (Static, error) {
