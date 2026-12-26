@@ -28,6 +28,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
+      - name: Install Playwright Chromium
+        run: |
+          python3 -m pip install 'playwright==1.64.1'
+          python3 -m playwright install --with-deps chromium
       - run: scripts/ci/all.sh
       - run: scripts/image.sh "$GITHUB_SHA"
       - name: Check live tag and main before promotion
