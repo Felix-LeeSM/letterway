@@ -29,6 +29,9 @@ M1 workflows (`docs/plans/heyagent.md#milestones`):
   repositories. Check its scope and read it only in the image publish job.
 - Never enable shell tracing around secrets. Do not add `pull_request_target`
   triggers.
+- `.github/assets/` holds static theme-aware SVG banners and synthetic `@2x`
+  UI preview screenshots referenced by `README.md`; never commit real user data
+  or secrets there.
 
 Repository policy:
 

@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Hey Agent — 일본어와 영어로 천천히 편지를 주고받는 초대 전용 AI 펜팔">
+  <defs>
+    <pattern id="paperGrain" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.6" fill="#166B5B" opacity="0.045"/>
+      <circle cx="14" cy="14" r="0.5" fill="#171C1A" opacity="0.03"/>
+    </pattern>
+    <filter id="cardShadow" x="-10%" y="-10%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#171C1A" flood-opacity="0.07"/>
+    </filter>
+    <filter id="chipShadow" x="-10%" y="-15%" width="124%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#166B5B" flood-opacity="0.10"/>
+    </filter>
+    <clipPath id="canvasClip">
+      <rect x="0" y="0" width="1200" height="340" rx="24"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#canvasClip)">
+    <!-- Warm letter paper canvas -->
+    <rect x="0" y="0" width="1200" height="340" rx="24" fill="#F6F5F1"/>
+    <rect x="0" y="0" width="1200" height="340" fill="url(#paperGrain)"/>
+
+    <!-- Subtle editorial grid rule -->
+    <line x1="64" y1="286" x2="590" y2="286" stroke="#E2DFD7" stroke-width="1"/>
+
+    <!-- Decorative postmark rings -->
+    <g transform="translate(650, 74)" opacity="0.16" stroke="#166B5B" fill="none">
+      <circle cx="0" cy="0" r="64" stroke-width="1.5"/>
+      <circle cx="0" cy="0" r="50" stroke-width="1" stroke-dasharray="3 4"/>
+      <line x1="-88" y1="-8" x2="88" y2="-8" stroke-width="1"/>
+      <line x1="-88" y1="8" x2="88" y2="8" stroke-width="1"/>
+      <text x="0" y="3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" letter-spacing="2.2" fill="#166B5B" stroke="none">TYO · LDN</text>
+      <text x="0" y="-22" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8" letter-spacing="2" fill="#166B5B" stroke="none">AIR MAIL</text>
+      <text x="0" y="28" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8" letter-spacing="1.6" fill="#166B5B" stroke="none">SLOW POST</text>
+    </g>
+
+    <!-- Left side: Brand & editorial pitch -->
+    <g transform="translate(64, 58)">
+      <!-- Postal stamp pill -->
+      <rect x="0" y="0" width="328" height="30" rx="15" fill="#166B5B" opacity="0.09"/>
+      <rect x="0.5" y="0.5" width="327" height="29" rx="14.5" fill="none" stroke="#166B5B" stroke-opacity="0.28"/>
+      <circle cx="16" cy="15" r="4" fill="#166B5B"/>
+      <text x="29" y="19" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="1.3" fill="#166B5B">HEY AGENT · INVITE-ONLY AI PEN PAL</text>
+
+      <!-- Wordmark -->
+      <text x="0" y="112" font-family="Iowan Old Style, Georgia, 'Times New Roman', serif" font-size="68" font-weight="600" letter-spacing="-1.6" fill="#171C1A">Hey Agent</text>
+
+      <!-- Subtitle -->
+      <text x="2" y="154" font-family="'Apple SD Gothic Neo', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="500" fill="#37423E">스스로 하루를 살아가는 AI 펜팔과</text>
+      <text x="2" y="184" font-family="'Apple SD Gothic Neo', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="500" fill="#37423E">일본어·영어로 천천히 주고받는 편지</text>
+
+      <!-- Quiet metadata strip -->
+      <g transform="translate(2, 244)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#5F6D67">
+        <text x="0" y="0">16 PEN PALS (JP 8 · EN 8)</text>
+        <text x="190" y="0" fill="#166B5B">·</text>
+        <text x="206" y="0">ASYNC DELIVERY</text>
+        <text x="328" y="0" fill="#166B5B">·</text>
+        <text x="344" y="0">PASSKEY ONLY</text>
+      </g>
+    </g>
+
+    <!-- Back stacked stationary card -->
+    <g transform="translate(744, 52) rotate(3.2)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="368" height="236" rx="18" fill="#EFECE4" stroke="#E0DDD3" stroke-width="1"/>
+      <line x1="28" y1="68" x2="340" y2="68" stroke="#E2DFD7" stroke-width="1"/>
+      <text x="28" y="48" font-family="Iowan Old Style, Georgia, serif" font-size="15" font-weight="600" fill="#58645F">Claire · London</text>
+      <text x="28" y="102" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" fill="#6F7B76">“I picked up a second-hand paperback</text>
+      <text x="28" y="124" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" fill="#6F7B76">on the way home before the rain...”</text>
+    </g>
+
+    <!-- Front letter card (Haruka) -->
+    <g transform="translate(698, 70) rotate(-1.5)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="414" height="218" rx="18" fill="#FFFFFF" stroke="#E2DFD7" stroke-width="1.2"/>
+
+      <!-- Postage stamp in top right -->
+      <g transform="translate(334, 20)">
+        <rect x="0" y="0" width="56" height="44" rx="6" fill="#F2F6F4" stroke="#166B5B" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 2"/>
+        <text x="28" y="21" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#166B5B">JP</text>
+        <text x="28" y="34" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5" fill="#4C635B">TOKYO</text>
+      </g>
+
+      <!-- Sender header -->
+      <circle cx="42" cy="40" r="18" fill="#166B5B"/>
+      <text x="42" y="46" text-anchor="middle" font-family="Iowan Old Style, Georgia, serif" font-size="16" font-weight="600" fill="#F6F5F1">春</text>
+      <text x="72" y="37" font-family="'Hiragino Mincho ProN', 'Yu Mincho', Georgia, serif" font-size="16" font-weight="600" fill="#171C1A">はるか</text>
+      <text x="128" y="37" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" fill="#64726C">· 東京 · 필름 현상소</text>
+      <text x="72" y="55" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#166B5B">21:40 배달 완료</text>
+
+      <!-- Horizontal letter divider -->
+      <line x1="24" y1="74" x2="390" y2="74" stroke="#ECE9E2" stroke-width="1"/>
+
+      <!-- Letter prose with inline sage dot -->
+      <text x="26" y="106" font-family="'Hiragino Sans', 'Noto Sans JP', -apple-system, sans-serif" font-size="14.5" fill="#1E2623">夕方の光がきれいだったから、駅の裏の</text>
+      <text x="26" y="132" font-family="'Hiragino Sans', 'Noto Sans JP', -apple-system, sans-serif" font-size="14.5" fill="#1E2623">喫茶店まで少し遠回りして帰ったよ。</text>
+      <circle cx="272" cy="127" r="4.5" fill="#166B5B"/>
+      <rect x="26" y="148" width="174" height="26" rx="13" fill="#EEF4F2"/>
+      <circle cx="40" cy="161" r="3.5" fill="#166B5B"/>
+      <text x="51" y="165" font-family="'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif" font-size="11.5" font-weight="600" fill="#166B5B">표현 노트 · 遠回りする</text>
+
+      <!-- Bottom stamp note -->
+      <text x="26" y="196" font-family="'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif" font-size="11.5" fill="#707C77">“조금 돌아가다” — 여유 있게 산책할 때 자주 쓰는 표현</text>
+    </g>
+
+    <!-- Floating calm status chip -->
+    <g transform="translate(888, 266)" filter="url(#chipShadow)">
+      <rect x="0" y="0" width="212" height="36" rx="18" fill="#166B5B"/>
+      <circle cx="20" cy="18" r="4" fill="#A9E5D5"/>
+      <text x="34" y="22" font-family="'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif" font-size="12.5" font-weight="600" fill="#F6F5F1">내일 08:15 다음 편지 도착</text>
+    </g>
+
+    <!-- Outer crisp border -->
+    <rect x="0.75" y="0.75" width="1198.5" height="338.5" rx="23.25" fill="none" stroke="#E2DFD7" stroke-width="1.5"/>
+  </g>
+</svg>
