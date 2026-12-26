@@ -12,8 +12,19 @@ import (
 type Population [16]string
 
 func (ids Population) Sync(ctx context.Context, pool *pgxpool.Pool, now time.Time, activity bool) error {
+	// Skip FOR UPDATE on steady-state reads and polls when no scheduler transition is due.
+	var state string
+	var last *time.Time
+	if err := pool.QueryRow(ctx, "SELECT world_scheduler_state,last_user_active_at FROM app_settings").Scan(&state, &last); err != nil {
+		return err
+	}
+	if activity && state == "active" && last != nil && now.Sub(*last) < time.Minute {
+		return nil
+	}
+	if !activity && (state == "paused_idle" || (state == "awaiting_first_login" && last == nil) || (state == "active" && last != nil && now.Sub(*last) < 14*24*time.Hour)) {
+		return nil
+	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		var last *time.Time
 		var s world.Scheduler
 		if err := tx.QueryRow(ctx, "SELECT world_scheduler_state,last_user_active_at FROM app_settings FOR UPDATE").Scan(&s.State, &last); err != nil {
 			return err

@@ -2,10 +2,14 @@ package httpapi
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
+	authstore "github.com/Felix-LeeSM/heyagent/internal/auth/store"
+	billing "github.com/Felix-LeeSM/heyagent/internal/budget/store"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
 	"github.com/Felix-LeeSM/heyagent/internal/persona"
-	"github.com/jackc/pgx/v5"
+	public "github.com/Felix-LeeSM/heyagent/internal/world/store"
 )
 
 func (a API) RegisterAudit(mux *http.ServeMux, roster [16]persona.Sheet, workerEnabled bool) {
@@ -15,47 +19,129 @@ func (a API) RegisterAudit(mux *http.ServeMux, roster [16]persona.Sheet, workerE
 	}))
 }
 
+type adminCallView struct {
+	ID       string    `json:"id"`
+	Time     time.Time `json:"time"`
+	Purpose  string    `json:"purpose"`
+	Reason   string    `json:"reason"`
+	User     *string   `json:"user"`
+	Name     *string   `json:"name"`
+	Handle   *string   `json:"handle"`
+	Persona  *string   `json:"persona"`
+	Ref      int64     `json:"ref"`
+	Attempt  int       `json:"attempt"`
+	Model    string    `json:"model"`
+	Status   string    `json:"status"`
+	Reserved int64     `json:"reserved"`
+	Cost     *int64    `json:"cost"`
+	Input    *int64    `json:"input"`
+	Output   *int64    `json:"output"`
+	Thinking *int64    `json:"thinking"`
+	Latency  *int64    `json:"latency"`
+	Error    *string   `json:"error"`
+	Letters  int       `json:"letters"`
+	Photos   *int      `json:"photos"`
+	Catchup  bool      `json:"catchup"`
+}
+
 func (a API) calls(w http.ResponseWriter, r *http.Request, _ auth.Account) {
+	ctx := r.Context()
 	q := r.URL.Query()
-	rows, err := a.Accounts.Pool.Query(r.Context(), `SELECT jsonb_build_object(
-'id',call_id,'time',started_at,'purpose',purpose,'reason',trigger_reason,'user',involved_user_id::text,'name',display_name,'handle',handle,
-'persona',persona_id,'ref',ref_id,'attempt',attempt_no,'model',model,'status',status,'reserved',reserved_micros,
-'cost',settled_micros,'input',input_tokens,'output',output_tokens,'thinking',thinking_tokens,'latency',latency_ms,
-'error',error_code,'letters',(SELECT count(*) FROM reply_job_inputs WHERE job_id=ref_id AND thread_id=ai_budget_ledger.thread_id),'photos',CASE WHEN jsonb_typeof(trigger_meta->'photo_count')='number' THEN trigger_meta->'photo_count' END,'catchup',trigger_meta->'catchup'='true'::jsonb)
-FROM ai_budget_ledger LEFT JOIN user_profiles ON involved_user_id=user_id
-WHERE ($1='' OR involved_user_id::text=$1) AND ($2='' OR persona_id=$2)
-AND ($3='' OR trigger_reason=$3) AND ($4='' OR status=$4)
-AND started_at>=least(date_trunc('month',now(),'UTC'),now()-interval '7 days')
-ORDER BY started_at DESC,call_id`, q.Get("user"), q.Get("persona"), q.Get("reason"), q.Get("status"))
+	rows, err := a.Budget.ListCalls(ctx, billing.CallFilter{
+		User:    q.Get("user"),
+		Persona: q.Get("persona"),
+		Reason:  q.Get("reason"),
+		Status:  q.Get("status"),
+	})
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	result, err := pgx.CollectRows(rows, pgx.RowTo[map[string]any])
+	users, err := a.Accounts.ListUsers(ctx)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
+	}
+	userByID := make(map[string]authstore.AdminUser, len(users))
+	for _, u := range users {
+		userByID[u.ID] = u
+	}
+	refs := make([]mail.JobInputRef, 0, len(rows))
+	for _, row := range rows {
+		if row.ThreadID != nil {
+			refs = append(refs, mail.JobInputRef{JobID: row.Ref, ThreadID: *row.ThreadID})
+		}
+	}
+	counts, err := a.Mail.JobInputCounts(ctx, refs)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	result := make([]adminCallView, 0, len(rows))
+	for _, row := range rows {
+		item := adminCallView{
+			ID:       row.ID,
+			Time:     row.Time,
+			Purpose:  row.Purpose,
+			Reason:   row.Reason,
+			User:     row.User,
+			Persona:  row.Persona,
+			Ref:      row.Ref,
+			Attempt:  row.Attempt,
+			Model:    row.Model,
+			Status:   row.Status,
+			Reserved: row.Reserved,
+			Cost:     row.Cost,
+			Input:    row.Input,
+			Output:   row.Output,
+			Thinking: row.Thinking,
+			Latency:  row.Latency,
+			Error:    row.Error,
+			Photos:   row.Photos,
+			Catchup:  row.Catchup,
+		}
+		if row.User != nil {
+			if u, ok := userByID[*row.User]; ok {
+				item.Name = u.Name
+				item.Handle = u.Handle
+			}
+		}
+		if row.ThreadID != nil {
+			item.Letters = counts[mail.JobInputRef{JobID: row.Ref, ThreadID: *row.ThreadID}]
+		}
+		result = append(result, item)
 	}
 	respond(w, result)
 }
 
+type adminPersonaView struct {
+	public.AdminPersona
+	Name     string `json:"name,omitempty"`
+	City     string `json:"city,omitempty"`
+	Country  string `json:"country,omitempty"`
+	Language string `json:"language,omitempty"`
+	Job      string `json:"job,omitempty"`
+	Zone     string `json:"zone,omitempty"`
+}
+
 func (a API) status(w http.ResponseWriter, r *http.Request, _ auth.Account, roster [16]persona.Sheet, workerEnabled bool) {
-	var response map[string]any
-	err := a.Accounts.Pool.QueryRow(r.Context(), `SELECT jsonb_build_object(
-'limit',monthly_limit_micros,'paused',ai_calls_paused,'models',allowed_models,'scheduler',world_scheduler_state,
-'lastActive',last_user_active_at,'time',now(),
-'people',ARRAY(SELECT jsonb_build_object('id',persona_id,'date',local_date,'status',status,'headline',current_status,'goal',active_goal_note,
-'next',next_tick_at,'retry',next_attempt_at,'lease',lease_until,'error',last_error_code,'catchup',pending_catchup,
-'anchors',CASE WHEN jsonb_typeof(daily_anchors)='object' THEN jsonb_build_object('meal',coalesce(daily_anchors->>'meal_note',''),'commute',coalesce(daily_anchors->>'commute_note',''),'detail',coalesce(daily_anchors->>'small_detail','')) ELSE jsonb_build_object('meal','','commute','','detail','') END,
-'pending',(SELECT count(*) FROM persona_schedules s WHERE s.persona_id=p.persona_id AND status='scheduled'),
-'completed',(SELECT count(*) FROM persona_schedules s WHERE s.persona_id=p.persona_id AND status='completed'),
-'episodes',ARRAY(SELECT jsonb_build_object('date',occurred_on,'text',summary,'kind',density_kind) FROM persona_episodes e WHERE e.persona_id=p.persona_id ORDER BY seq DESC LIMIT 6),
-'events',ARRAY(SELECT jsonb_build_object('date',to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD'),'workId',work_id,'kind',kind) FROM persona_events ev WHERE ev.persona_id=p.persona_id ORDER BY occurred_at DESC,event_id DESC LIMIT 6))
-FROM persona_world_state p ORDER BY next_tick_at),
-'users',ARRAY(SELECT jsonb_build_object('id',u.id::text,'name',display_name,'handle',handle) FROM users u LEFT JOIN user_profiles ON u.id=user_id ORDER BY u.id),
-'queue',ARRAY(SELECT jsonb_build_object('id',j.id::text,'persona',t.persona_id,'user',t.user_id::text,'status',j.status,'error',j.last_error_code,
-'next',j.next_attempt_at,'attempt',j.attempt_count,'due',j.deliver_at) FROM reply_jobs j JOIN threads t ON j.thread_id=t.id WHERE j.status NOT IN ('delivered','abandoned') ORDER BY j.id))
-FROM app_settings`).Scan(&response)
+	ctx := r.Context()
+	settings, err := a.Budget.GetSettings(ctx)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	states, err := a.World.ListAdminStates(ctx)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	users, err := a.Accounts.ListUsers(ctx)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	queue, err := a.Mail.ListActiveJobs(ctx)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -69,26 +155,42 @@ FROM app_settings`).Scan(&response)
 		byID[s.PersonaID] = s
 		languages[s.PersonaID] = s.Profile.PrimaryLanguage
 	}
-	if people, ok := response["people"].([]any); ok {
-		for _, item := range people {
-			row, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			id, _ := row["id"].(string)
-			s, found := byID[id]
-			if !found {
-				continue
-			}
-			row["name"] = s.Profile.DisplayName.Text
-			row["city"] = s.Profile.CurrentCity.Text
-			row["country"] = s.Profile.Country.Text
-			row["language"] = s.Profile.PrimaryLanguage
-			row["job"] = s.Base.EducationAndWork.Text
-			row["zone"] = s.Profile.TimeZone
+	people := make([]adminPersonaView, 0, len(states))
+	for _, st := range states {
+		if st.Episodes == nil {
+			st.Episodes = []public.AdminEpisode{}
 		}
+		if st.Events == nil {
+			st.Events = []public.AdminEvent{}
+		}
+		v := adminPersonaView{AdminPersona: st}
+		if s, found := byID[st.ID]; found {
+			v.Name = s.Profile.DisplayName.Text
+			v.City = s.Profile.CurrentCity.Text
+			v.Country = s.Profile.Country.Text
+			v.Language = s.Profile.PrimaryLanguage
+			v.Job = s.Base.EducationAndWork.Text
+			v.Zone = s.Profile.TimeZone
+		}
+		people = append(people, v)
 	}
-	response["languages"] = languages
-	response["workerEnabled"] = workerEnabled
-	respond(w, response)
+	if users == nil {
+		users = []authstore.AdminUser{}
+	}
+	if queue == nil {
+		queue = []mail.AdminJob{}
+	}
+	respond(w, map[string]any{
+		"limit":         settings.Limit,
+		"paused":        settings.Paused,
+		"models":        settings.Models,
+		"scheduler":     settings.Scheduler,
+		"lastActive":    settings.LastActive,
+		"time":          settings.Time,
+		"people":        people,
+		"users":         users,
+		"queue":         queue,
+		"languages":     languages,
+		"workerEnabled": workerEnabled,
+	})
 }

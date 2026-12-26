@@ -63,31 +63,30 @@ func (j Job) Read(ctx context.Context, tx pgx.Tx, ids []int64) error {
 
 func (j Job) Fail(ctx context.Context, p *pgxpool.Pool, cause error) error {
 	return pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
-		status, code, attempt, delay := "queued", "E_GENERATION", j.Attempt+1, 120
+		kind := letters.FailureGeneration
 		switch {
 		case errors.Is(cause, budget.ErrLimit):
 			if _, err := tx.Exec(ctx, "SELECT singleton FROM app_settings FOR UPDATE"); err != nil {
 				return err
 			}
-			status, code, attempt = "budget_hold", "E_BUDGET", j.Attempt
+			kind = letters.FailureBudget
 		case errors.Is(cause, letters.ErrOverflow):
-			status, code = "failed_hold", "E_CONTEXT_OVERFLOW"
-		case attempt >= 5:
-			status = "failed_hold"
-		case attempt == 1:
-			delay = 5
-		case attempt == 2:
-			delay = 30
+			kind = letters.FailureOverflow
+		}
+		decision := letters.DecideFailure(j.Attempt, kind)
+		code := string(decision.ErrorCode)
+		if kind == letters.FailureBudget {
+			code = string(budget.ErrCodeBudget)
 		}
 		if err := j.lock(ctx, tx); err != nil {
 			return err
 		}
-		if status == "failed_hold" || status == "budget_hold" || attempt == 1 {
+		if decision.Notify {
 			if _, err := tx.Exec(ctx, `INSERT INTO notifications(user_id,thread_id,kind,reply_job_id) VALUES($1,$2,'delayed',$3) ON CONFLICT(reply_job_id,kind) DO NOTHING`, j.User, j.Thread, j.ID); err != nil {
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE reply_jobs SET status=$3,last_error_code=$4,lease_until=NULL,attempt_count=$5,next_attempt_at=now()+make_interval(mins=>$6) WHERE id=$1 AND lease_generation=$2 AND status='generating'`, j.ID, j.Generation, status, code, attempt, delay)
+		_, err := tx.Exec(ctx, `UPDATE reply_jobs SET status=$3,last_error_code=$4,lease_until=NULL,attempt_count=$5,next_attempt_at=now()+make_interval(mins=>$6) WHERE id=$1 AND lease_generation=$2 AND status='generating'`, j.ID, j.Generation, decision.Status, code, decision.Attempt, decision.DelayMinutes)
 		return err
 	})
 }

@@ -10,6 +10,9 @@ import (
 
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
 	"github.com/Felix-LeeSM/heyagent/internal/auth/store"
+	billing "github.com/Felix-LeeSM/heyagent/internal/budget/store"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
+	public "github.com/Felix-LeeSM/heyagent/internal/world/store"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 )
@@ -19,6 +22,9 @@ const flowCookie = "__Host-ceremony"
 
 type API struct {
 	Accounts store.Store
+	Mail     mail.Store
+	World    public.Store
+	Budget   billing.Ledger
 	Passkeys *webauthn.WebAuthn
 }
 
@@ -44,7 +50,7 @@ func (s Site) Register(mux *http.ServeMux, accounts store.Store) error {
 	if err != nil {
 		return err
 	}
-	api := API{accounts, wa}
+	api := API{Accounts: accounts, Passkeys: wa}
 	mux.HandleFunc("GET /api/profile", api.Guard(false, api.profile))
 	mux.HandleFunc("PUT /api/profile", api.Guard(false, api.profile))
 	mux.HandleFunc("POST /api/auth/codes/preview", api.begin)
@@ -81,7 +87,15 @@ func (a API) Guard(admin bool, next func(http.ResponseWriter, *http.Request, aut
 			return
 		}
 		account, err := a.Accounts.Session(r.Context(), c.Value)
-		if err != nil || !account.Allows(admin) {
+		if errors.Is(err, store.ErrDenied) {
+			deny(w)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if !account.Allows(admin) {
 			deny(w)
 			return
 		}
@@ -123,8 +137,12 @@ func (a API) begin(w http.ResponseWriter, r *http.Request) {
 		}
 		hash = auth.Digest(body.Code)
 		u, e := a.Accounts.Preview(ctx, hash)
-		if e != nil {
+		if errors.Is(e, store.ErrDenied) {
 			deny(w)
+			return
+		}
+		if e != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		if r.URL.Path == "/api/auth/codes/preview" {
@@ -137,8 +155,12 @@ func (a API) begin(w http.ResponseWriter, r *http.Request) {
 		options, data, err = a.Passkeys.BeginRegistration(u, webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired))
 	}
 	token := base64.RawURLEncoding.EncodeToString(random())
-	if err != nil || a.Accounts.Save(ctx, token, data, hash) != nil {
+	if err != nil {
 		deny(w)
+		return
+	}
+	if err = a.Accounts.Save(ctx, token, data, hash); err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	cookie(w, flowCookie, token, 300)
@@ -153,8 +175,12 @@ func (a API) finish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, hash, err := a.Accounts.Take(ctx, c.Value)
-	if err != nil {
+	if errors.Is(err, store.ErrDenied) {
 		deny(w)
+		return
+	}
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	cookie(w, flowCookie, "", -1)
@@ -165,16 +191,36 @@ func (a API) finish(w http.ResponseWriter, r *http.Request) {
 		credential, err = a.Passkeys.FinishRegistration(u, data, r)
 	} else {
 		var user webauthn.User
+		var lookupErr error
 		user, credential, err = a.Passkeys.FinishPasskeyLogin(func(id, handle []byte) (webauthn.User, error) {
-			return a.Accounts.Lookup(ctx, id, handle)
+			resolved, e := a.Accounts.Lookup(ctx, id, handle)
+			lookupErr = e
+			return resolved, e
 		}, data, r)
+		if lookupErr != nil && !errors.Is(lookupErr, store.ErrDenied) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if err == nil {
-			u = user.(store.User)
+			typed, ok := user.(store.User)
+			if !ok {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			u = typed
 		}
 	}
-	token := base64.RawURLEncoding.EncodeToString(random())
-	if err != nil || a.Accounts.Finish(ctx, u, credential, hash, token) != nil {
+	if err != nil {
 		deny(w)
+		return
+	}
+	token := base64.RawURLEncoding.EncodeToString(random())
+	if err = a.Accounts.Finish(ctx, u, credential, hash, token); err != nil {
+		if errors.Is(err, store.ErrDenied) {
+			deny(w)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	cookie(w, sessionCookie, token, int(auth.SessionLifetime.Seconds()))
@@ -186,8 +232,8 @@ func (a API) logout(w http.ResponseWriter, r *http.Request) {
 	cookie(w, flowCookie, "", -1)
 	w.Header().Set("Clear-Site-Data", `"cache"`)
 	if c, err := r.Cookie(sessionCookie); err == nil {
-		if _, err = a.Accounts.Pool.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", auth.Digest(c.Value)); err != nil {
-			deny(w)
+		if err = a.Accounts.DeleteSession(r.Context(), c.Value); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 	}

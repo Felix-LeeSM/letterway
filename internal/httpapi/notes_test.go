@@ -11,6 +11,7 @@ import (
 	"github.com/Felix-LeeSM/heyagent/internal/auth"
 	"github.com/Felix-LeeSM/heyagent/internal/auth/store"
 	"github.com/Felix-LeeSM/heyagent/internal/db/dbtest"
+	mail "github.com/Felix-LeeSM/heyagent/internal/letters/store"
 )
 
 func TestSavedNotes(t *testing.T) {
@@ -29,7 +30,7 @@ VALUES(1,1,'correction',1,1,'private','fix','note',now()),(1,1,'correction',1,1,
 			t.Fatal(err)
 		}
 	}
-	a := API{Accounts: store.Store{Pool: p}}
+	a := API{Accounts: store.Store{Pool: p}, Mail: mail.Store{Pool: p}}
 	mux := http.NewServeMux()
 	a.RegisterNotes(mux, map[string]string{"a": "ja"})
 	call := func(user int, method, path string, code int) string {

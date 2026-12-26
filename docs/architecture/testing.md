@@ -112,8 +112,14 @@ assertion, or raising a timeout to get a green run is not a fix.
 | No mock frameworks in Go | `depguard` rule `no-mock-frameworks` | `.golangci.yml` |
 | No `vi.mock` or `vi.doMock` | Biome plugin | `web/no-vi-mock.grit` |
 | No real Gemini or OCI host in tests | `git grep` | `scripts/ci/test-isolation.sh` |
-| Go clock read only in `cmd/` | `forbidigo` | `.golangci.yml` |
-| Pure Go packages import no I/O | `depguard` rule `pure-core` | `.golangci.yml` |
+| Go clock read only in `cmd/` (`time.Now`, `time.Since`, `time.Until`) | `forbidigo` | `.golangci.yml` |
+| Pure Go packages import no I/O or upward layers | `depguard` rule `pure-core` | `.golangci.yml` |
+| `internal/db` imports no domain packages | `depguard` rule `db-layer` | `.golangci.yml` |
+| `internal/world/**` imports no private packages | `depguard` rule `world-isolation` | `.golangci.yml` |
+| `internal/world/**` SQL literals reference no private tables | AST test `TestWorldSQLIsolation` | `internal/world/store/isolation_test.go` |
+| `internal/httpapi` imports no `pgx`, `database/sql`, or `internal/db` | `depguard` rule `httpapi-no-db` | `.golangci.yml` |
+| `internal/*/store` imports no `net/http` or `internal/httpapi` | `depguard` rule `store-no-http` | `.golangci.yml` |
+| `internal/budget/store` imports no `internal/letters` | `depguard` rule `budget-store-isolation` | `.golangci.yml` |
 | Web pure code and tests read no clock, randomness, timers, storage, network, or DOM | Biome plugin | `web/pure-core.grit` |
 | No `t.Skip`; no `it.skip` or `.only` | `forbidigo`; Biome `noSkippedTests`, `noFocusedTests` | `.golangci.yml`, `web/biome.jsonc` |
 | Helpers call `t.Helper()` | `thelper` | `.golangci.yml` |

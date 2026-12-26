@@ -18,6 +18,18 @@ type Upload struct {
 	width, height   int
 }
 
+type Store struct {
+	Bucket *Bucket
+	Pool   *pgxpool.Pool
+}
+
+func (s Store) Upload(ctx context.Context, img photos.Images) (Upload, error) {
+	if s.Bucket == nil || s.Pool == nil {
+		return Upload{}, errStorage
+	}
+	return s.Bucket.Upload(ctx, s.Pool, img)
+}
+
 func (b Bucket) Upload(ctx context.Context, pool *pgxpool.Pool, img photos.Images) (Upload, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()

@@ -1,19 +1,17 @@
-package db
+package store
 
 import (
 	"fmt"
 	"testing"
 	"time"
 
+	"github.com/Felix-LeeSM/heyagent/internal/db/dbtest"
 	"github.com/Felix-LeeSM/heyagent/internal/persona"
 )
 
-func TestSeed(t *testing.T) {
-	p := database(t)
+func TestSeedWorld(t *testing.T) {
+	p := dbtest.Open(t)
 	ctx := t.Context()
-	if err := Migrate(ctx, p); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Unix(0, 0)
 	var sheets [16]persona.Sheet
 	for i := range sheets {
@@ -25,7 +23,9 @@ func TestSeed(t *testing.T) {
 	if err := SeedWorld(ctx, p, now, sheets); err != nil {
 		t.Fatal(err)
 	}
-	execute(t, p, "UPDATE persona_world_state SET current_status='유지' WHERE persona_id='p01'")
+	if _, err := p.Exec(ctx, "UPDATE persona_world_state SET current_status='유지' WHERE persona_id='p01'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := SeedWorld(ctx, p, now.Add(91*time.Hour), sheets); err != nil {
 		t.Fatal(err)
 	}

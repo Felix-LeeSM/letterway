@@ -13,18 +13,19 @@ okf_version: "0.3"
 * [.github Guide](.github/AGENTS.md) - GitHub Actions boundaries, production Environment secrets, branch policy, and the mandatory PR review gate for heyagent.
 * [scripts Guide](scripts/AGENTS.md) - Repository check scripts under scripts/ci that CI and local runs share.
 * [tests Guide](tests/AGENTS.md) - Cross-component and Playwright browser verification scripts for layout wrapping, 320px/150% sizing, computed styles, and wide operator views.
-* [internal Guide](internal/AGENTS.md) - Go package map under internal/, the pure core and impure shell split, and Go testing rules for heyagent.
+* [internal Guide](internal/AGENTS.md) - Go four-layer package map under internal/, pure core and shell isolation rules, and Go testing rules for heyagent.
+* [cmd Guide](cmd/AGENTS.md) - Executable entrypoints for the heyagent server binary and the OKF/reference document linter.
 * [Persona Catalog Guide](personas/AGENTS.md) - Embedded character sheets for the invitation-only roster.
-* [Reply Store Guide](internal/letters/store/AGENTS.md) - Assemble owner-scoped inputs and fence every reply write by job generation.
-* [Object Storage Guide](internal/photos/objectstore/AGENTS.md) - Keep private upload reservations and object access tied to immutable keys.
-* [Public World Guide](internal/world/store/AGENTS.md) - Serialize world activity and public catalog events without reading private tables.
-* [Database Test Guide](internal/db/dbtest/AGENTS.md) - Create a disposable migrated schema per PostgreSQL test.
-* [Gemini Guide](internal/genai/gemini/AGENTS.md) - Send bounded Flex requests only after a committed reservation.
-* [Model Integrations Guide](internal/genai/AGENTS.md) - Keep model network clients behind the paid budget ledger.
-* [Budget Store Guide](internal/budget/store/AGENTS.md) - Serialize ledger changes under the settings lock.
+* [Reply Store Guide](internal/letters/store/AGENTS.md) - Assemble owner-scoped reply inputs, persist threads/notes/notifications, and fence every worker write by lease_generation.
+* [Object Storage Guide](internal/photos/objectstore/AGENTS.md) - Keep private upload reservations, static catalog sync, and OCI Object Storage access tied to immutable keys.
+* [Public World Guide](internal/world/store/AGENTS.md) - Seed and serialize public persona world state and catalog events without reading private user or letter tables.
+* [Database Test Guide](internal/db/dbtest/AGENTS.md) - Create a disposable migrated PostgreSQL schema per test using HEYAGENT_TEST_DSN.
+* [Gemini Guide](internal/genai/gemini/AGENTS.md) - Send bounded paid Gemini Flex requests only after a committed budget reservation and settle failures with canonical error codes.
+* [Model Integrations Guide](internal/genai/AGENTS.md) - Keep external AI model HTTP clients behind the paid Gemini Flex budget ledger.
+* [Budget Store Guide](internal/budget/store/AGENTS.md) - Serialize Gemini Flex ledger reservations, settlements, releases, and settings changes under the app_settings lock.
 * [Budget Guide](internal/budget/AGENTS.md) - Calculate maximum Flex reservations and select eligible waiting tasks.
-* [Account Store Guide](internal/auth/store/AGENTS.md) - Persist registration, login and session changes in PostgreSQL.
-* [HTTP Guide](internal/httpapi/AGENTS.md) - Handle HTTP routes, session cookies and origin checks.
+* [Account Store Guide](internal/auth/store/AGENTS.md) - Persist registration, login, passkey credentials, profiles, admin codes, and sessions in PostgreSQL.
+* [HTTP Guide](internal/httpapi/AGENTS.md) - Handle HTTP routes, session cookies, CSRF origin checks, and safe error-to-status mapping without direct database access.
 * [Authentication Guide](internal/auth/AGENTS.md) - Keep token hashing and session policy independent of transport.
 * [Photo Guide](internal/photos/AGENTS.md) - Normalize JPEG uploads and authorize conditional photo reads.
 * [Memory Guide](internal/memory/AGENTS.md) - Validate relationship updates against scoped letter sources and owned records.

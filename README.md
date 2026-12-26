@@ -61,7 +61,7 @@ flowchart LR
 
 ### 백엔드 패키지 경계 (`internal/`)
 
-순수 도메인 로직(`pure-core`)과 DB·외부 API·HTTP 경계(`shell`)를 패키지 단위로 분리합니다. 자세한 지도와 데이터 흐름은 [아키텍처·배달·예산 문서](docs/plans/heyagent/architecture.md#package-map)와 [내부 패키지 안내](internal/AGENTS.md)를 참고하세요.
+순수 도메인 로직(`pure-core`)과 DB·외부 API·HTTP 경계(`shell`)를 패키지 단위로 분리합니다. 자세한 지도와 데이터 흐름은 [백엔드 아키텍처](docs/architecture/backend-architecture.md), [아키텍처·배달·예산 문서](docs/plans/heyagent/architecture.md#package-map), [내부 패키지 안내](internal/AGENTS.md)를 참고하세요.
 
 | 구분 | 패키지 | 책임 |
 | --- | --- | --- |
@@ -143,6 +143,7 @@ mise exec -- scripts/ci/passkey-smoke.sh
 | [에이전트 가이드](AGENTS.md) | 디렉터리 원칙, 프라이버시·비용 규칙, 개발 기준 |
 | [POC 계획](docs/plans/heyagent.md) | 확정 결정 요약과 하위 계획 목차 |
 | [프론트엔드 아키텍처](docs/architecture/web-architecture.md) | 5계층 단방향 구조, 계산 소유권, 디자인 시스템 |
+| [백엔드 아키텍처](docs/architecture/backend-architecture.md) | Go 4계층 위계, 트랜잭션·리스 펜싱, 오류·프라이버시 격리 |
 | [테스트 원칙](docs/architecture/testing.md) | 계약 기반 테스트, 격리, 결정론, 린트 강제 |
 | [워크플로·리뷰 게이트](docs/architecture/agent-workflow.md) | 이슈/PR 라벨, OKF 형식, `path#anchor` 규칙 |
 | [운영·완료 조건](docs/plans/heyagent/ops-and-dod.md) | 장애 대응, DoD, 릴리스 이미지 대조 |

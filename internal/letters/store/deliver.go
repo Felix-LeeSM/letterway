@@ -99,8 +99,8 @@ SELECT $1,coalesce(max(seq),0)+1,'persona',$2,$3,$4,$5,$4,$6,now(),$7 FROM lette
 	if err != nil && selected != 0 {
 		retry, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_, e := w.World.Pool.Exec(retry, `UPDATE reply_jobs SET next_attempt_at=now()+interval '5 minutes',last_error_code='E_DELIVERY'
-WHERE id=$1 AND status='scheduled' AND next_attempt_at<=now()`, selected)
+		_, e := w.World.Pool.Exec(retry, `UPDATE reply_jobs SET next_attempt_at=now()+interval '5 minutes',last_error_code=$2
+WHERE id=$1 AND status='scheduled' AND next_attempt_at<=now()`, selected, string(letters.ErrCodeDelivery))
 		if e != nil {
 			return e
 		}

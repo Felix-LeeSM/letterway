@@ -96,7 +96,7 @@ UNION ALL SELECT id,summary,cooldown_until_reply_seq FROM relationship_shared_mo
 			d.Loops[id] = summary
 		} else {
 			s.MomentCount++
-			if cooldown >= s.Delivered+1 {
+			if !memory.Visible(s.Delivered+1, cooldown, false) {
 				return nil
 			}
 			s.Moments[id] = cooldown

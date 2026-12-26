@@ -5,17 +5,15 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Felix-LeeSM/heyagent/internal/letters"
-
 	"github.com/Felix-LeeSM/heyagent/internal/budget"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Ledger struct {
-	Pool        *pgxpool.Pool
-	Rates       budget.Rates
-	SelectInput Select
+	Pool       *pgxpool.Pool
+	Rates      budget.Rates
+	Reevaluate Reevaluate
 }
 
 type Call struct {
@@ -100,13 +98,13 @@ func (l Ledger) ReserveWith(ctx context.Context, c Call, claim func(pgx.Tx) erro
 }
 
 func (l Ledger) ReleaseUnsent(ctx context.Context, id string) error {
-	return l.finish(ctx, id, true, nil)
+	return l.finish(ctx, id, true, nil, "")
 }
-func (l Ledger) Settle(ctx context.Context, id string, usage *budget.Usage) error {
-	return l.finish(ctx, id, false, usage)
+func (l Ledger) Settle(ctx context.Context, id string, usage *budget.Usage, errorCode string) error {
+	return l.finish(ctx, id, false, usage, errorCode)
 }
 
-func (l Ledger) finish(ctx context.Context, id string, unsent bool, usage *budget.Usage) error {
+func (l Ledger) finish(ctx context.Context, id string, unsent bool, usage *budget.Usage, errorCode string) error {
 	result := pgx.BeginFunc(ctx, l.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT singleton FROM app_settings FOR UPDATE"); err != nil {
 			return err
@@ -120,10 +118,15 @@ func (l Ledger) finish(ctx context.Context, id string, unsent bool, usage *budge
 		state := "settled"
 		var cost any = reserved
 		var input, output, thinking any
-		if unsent {
+		var code any
+		switch {
+		case unsent:
 			state = "released"
 			cost = nil
-		} else if usage != nil {
+		case usage != nil:
+			if errorCode != "" {
+				code = errorCode
+			}
 			actual, e := l.Rates[model].Cost(*usage)
 			if e == nil {
 				cost = actual
@@ -134,26 +137,30 @@ func (l Ledger) finish(ctx context.Context, id string, unsent bool, usage *budge
 					}
 				}
 			}
+		case errorCode != "":
+			state = "failed"
+			cost = nil
+			code = errorCode
 		}
-		_, err = tx.Exec(ctx, `UPDATE ai_budget_ledger SET status=$2,settled_micros=$3,input_tokens=$4,output_tokens=$5,thinking_tokens=$6,
- finished_at=clock_timestamp(),latency_ms=GREATEST(0,extract(epoch FROM clock_timestamp()-started_at)*1000)::bigint WHERE call_id=$1`, id, state, cost, input, output, thinking)
+		_, err = tx.Exec(ctx, `UPDATE ai_budget_ledger SET status=$2,settled_micros=$3,input_tokens=$4,output_tokens=$5,thinking_tokens=$6,error_code=$7,
+ finished_at=clock_timestamp(),latency_ms=GREATEST(0,extract(epoch FROM clock_timestamp()-started_at)*1000)::bigint WHERE call_id=$1`, id, state, cost, input, output, thinking, code)
 		return err
 	})
-	if result == nil && l.SelectInput != nil {
-		_ = l.Resume(ctx, l.SelectInput)
+	if result == nil && l.Reevaluate != nil {
+		_ = l.Resume(ctx, l.Reevaluate)
 	}
 	return result
 }
 
-// Select is called inside the settings lock and returns the current fitted photo count.
-type Select func(context.Context, pgx.Tx, int64) (string, int, error)
+// Reevaluate runs inside the app_settings FOR UPDATE lock without coupling budget/store to reply_jobs.
+type Reevaluate func(context.Context, pgx.Tx, budget.Rates, int64) error
 
-func (l Ledger) Resume(ctx context.Context, selectInput Select) error {
+func (l Ledger) Resume(ctx context.Context, reevaluate Reevaluate) error {
 	return pgx.BeginFunc(ctx, l.Pool, func(tx pgx.Tx) error {
-		return l.resume(ctx, tx, selectInput)
+		return l.resume(ctx, tx, reevaluate)
 	})
 }
-func (l Ledger) resume(ctx context.Context, tx pgx.Tx, selectInput Select) error {
+func (l Ledger) resume(ctx context.Context, tx pgx.Tx, reevaluate Reevaluate) error {
 	rates, free, err := l.available(ctx, tx)
 	if errors.Is(err, budget.ErrLimit) {
 		return nil
@@ -161,32 +168,7 @@ func (l Ledger) resume(ctx context.Context, tx pgx.Tx, selectInput Select) error
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, "SELECT id FROM reply_jobs WHERE status='budget_hold' ORDER BY scheduled_write_at,id FOR UPDATE")
-	if err != nil {
-		return err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return err
-	}
-	var waiting []budget.Waiting
-	for _, id := range ids {
-		model, photos, err := selectInput(ctx, tx, id)
-		if errors.Is(err, letters.ErrOverflow) {
-			if _, err = tx.Exec(ctx, "UPDATE reply_jobs SET status='failed_hold',last_error_code='E_CONTEXT_OVERFLOW' WHERE id=$1", id); err != nil {
-				return err
-			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		waiting = append(waiting, budget.Waiting{ID: id, Model: model, Photos: photos, Status: "budget_hold"})
-	}
-	ready := rates.Resume(free, waiting)
-	_, err = tx.Exec(ctx, "UPDATE reply_jobs SET status='queued',next_attempt_at=now() WHERE id=ANY($1) AND status='budget_hold'", ready)
-	return err
-
+	return reevaluate(ctx, tx, rates, free)
 }
 
 func (l Ledger) Configure(ctx context.Context, limit int64, models []string, paused bool) error {
@@ -197,8 +179,8 @@ func (l Ledger) Configure(ctx context.Context, limit int64, models []string, pau
 	}
 	return pgx.BeginFunc(ctx, l.Pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE app_settings SET monthly_limit_micros=$1,allowed_models=$2,ai_calls_paused=$3", limit, models, paused)
-		if err == nil && !paused && l.SelectInput != nil {
-			return l.resume(ctx, tx, l.SelectInput)
+		if err == nil && !paused && l.Reevaluate != nil {
+			return l.resume(ctx, tx, l.Reevaluate)
 		}
 		return err
 	})
@@ -212,11 +194,11 @@ func (l Ledger) Maintain(ctx context.Context) {
 			if _, err := tx.Exec(ctx, "SELECT singleton FROM app_settings FOR UPDATE"); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, "UPDATE ai_budget_ledger SET status='settled', settled_micros=reserved_micros,finished_at=now(),error_code='E_TIMEOUT' WHERE status='reserved' AND started_at<now()-interval '30 minutes'")
+			_, err := tx.Exec(ctx, "UPDATE ai_budget_ledger SET status='settled', settled_micros=reserved_micros,finished_at=now(),error_code=$1 WHERE status='reserved' AND started_at<now()-interval '30 minutes'", string(budget.ErrCodeTimeout))
 			return err
 		})
-		if l.SelectInput != nil {
-			_ = l.Resume(ctx, l.SelectInput)
+		if l.Reevaluate != nil {
+			_ = l.Resume(ctx, l.Reevaluate)
 		}
 		select {
 		case <-ctx.Done():

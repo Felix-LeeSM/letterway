@@ -27,26 +27,23 @@ OCI Object Storage (ap-osaka-1): heyagent-photos(캐릭터 정적 사진·사용
 
 ## Go 패키지 경계 (`pure-core` / `shell`) <a id="package-map"></a>
 
-[internal 가이드](../../../internal/AGENTS.md#pure-core)의 순수 코어 규칙(`.golangci.yml` `depguard`·`forbidigo`로 I/O 및 `time.Now` 차단)을 그대로 유지한다.
+[internal 가이드](../../../internal/AGENTS.md#pure-core)와 [백엔드 아키텍처](../../architecture/backend-architecture.md#layers)의 4계층(`L0`~`L3`) 규칙(`.golangci.yml` `depguard`·`forbidigo`, `internal/world/store/isolation_test.go#TestWorldSQLIsolation`)을 유지한다.
 
 | 패키지 | 책임 | 구분 |
 | --- | --- | --- |
-| `internal/auth` | 세션 만료, 초대·복구 코드 소비 조건, 마지막 인증 수단 보호, Admin 권한 판정 | core |
-| `internal/persona` | 정적 캐릭터 YAML(`NaturalText`) 스키마 검증, `author_notes` 제거, `tone_stage`별 공개 필터링 | core |
-| `internal/world` | 현지 달력·계절·변화 밀도 주사위 씨앗 계산, 14일 무접속(`>=`) 휴면·캐릭터별 `pending_catchup` 복귀 판정, 공개 카탈로그 관람 배정·만기 정산, 월드 틱 응답 검증, `scheduled_write_at`/`actual_written_at`/`deliver_at` 산식 | core |
-| `internal/memory` | `facts` 출처 순번 비교, `open_loops` 전이, `shared_moments` 3통 휴지기, `tone_stage` 상한 검증 | core |
-| `internal/letters` | 2,000자/6,000자 입력 검증, 문장 번호 분할, 10K 컨텍스트 조립, 응답 JSON 부분 실패 격리, 작업 상태 전이 | core |
-| `internal/budget` | 모델 단가표, 호출 목적(`reply`·`world_tick`)별 최대 토큰 사전 예약액·정산액 산술, 월 한도 `budget_hold` 판정 | core |
-| `internal/photos` | 사용자 업로드 사진 크기·비율 검사·EXIF 제거 JPEG 재인코딩(`1000px`+`400px`), 프로필·캐릭터 첨부·사용자 첨부 3종 권한 및 `ETag` 판정 | core |
-| `internal/notify` | 답장 배달·지연 안내 알림 생성 및 읽음 전이 규칙 | core |
-| `internal/<core>/store` | 각 도메인의 Postgres 트랜잭션, `SELECT ... FOR UPDATE SKIP LOCKED`, 자문 락 | shell |
-| `internal/genai/gemini` | 답장 생성(멀티모달 비전 포함)과 월드 틱이 공유하는 예산 예약 확인 후 Gemini Flex HTTP 클라이언트 | shell |
-| `internal/letters/worker` | 답장 작업 점유(lease) 루프, 지수 백오프 재시도, 배달 공개 스케줄러 | shell |
-| `internal/world/worker` | 주 2회 캐릭터 공용 월드 틱 점유·실행·휴면 순차 복귀 루프(사용자 테이블 접근 의존성 없음) | shell |
-| `internal/photos/objectstore` | OCI Object Storage(`heyagent-photos`) S3 호환 읽기·쓰기·삭제 대기열 클라이언트 | shell |
-| `internal/auth/webauthn` | `go-webauthn/webauthn` 어댑터(`RPID = heyagent.makana.cc`) | shell |
-| `internal/httpapi` | 라우팅, JSON 디코딩·인코딩, 세션·CSRF(`Origin`) 미들웨어, 안전한 오류 매핑 | shell |
-| `internal/db` | `pgxpool` 연결 관리 및 `pg_advisory_xact_lock` 기반 내장 SQL 마이그레이션 러너 | shell |
+| `internal/auth` | 세션 만료, 초대·복구 코드 소비 조건, 프로필 필드 검증(`Profile.Valid`), 마지막 인증 수단 보호, Admin 권한 판정 | L0 core |
+| `internal/persona` | 정적 캐릭터 YAML(`NaturalText`) 스키마 검증, `author_notes` 제거, `tone_stage`별 공개 필터링 | L0 core |
+| `internal/world` | 현지 달력·계절·변화 밀도(`DensityForSlot`), 14일 무접속(`>=`) 휴면·캐릭터별 `pending_catchup` 복귀 판정, 월드 틱 응답 검증(`Scene.Valid`), 일시정지 전이(`AdminPauseTransition`), `scheduled_write_at`/`actual_written_at`/`deliver_at` 산식, `E_WORLD*` 오류 코드 | L0 core |
+| `internal/memory` | `facts` 출처 순번 비교, `open_loops` 전이, `shared_moments` 3통 휴지기(`Visible`), `tone_stage` 상한 검증 | L0 core |
+| `internal/letters` | 2,000자/6,000자·사진 2장/4장 입력·병합 검증(`CanMerge`), 문장 번호 분할, 12K 컨텍스트 조립, 응답 JSON 부분 실패 격리, 진행 상태(`JobProgress`), 실패 백오프(`DecideFailure`), Admin 전이(`AdminJobTransition`), `E_CONTEXT_OVERFLOW`/`E_GENERATION`/`E_DELIVERY` | L0 core |
+| `internal/budget` | 모델 단가표, 호출 목적(`reply`·`world_tick`)별 최대 토큰 사전 예약액·정산액 산술, 월 한도 `budget_hold` 판정, 설정 검증(`ValidateSettings`), `E_BUDGET`/`E_TIMEOUT` | L0 core |
+| `internal/photos` | 사용자 업로드 사진 크기·비율 검사·EXIF 제거 JPEG 재인코딩(`1000px`+`400px`), 48종 정적 사진 카탈로그 검증(`ValidateCatalog`), 프로필·캐릭터 첨부·사용자 첨부 3종 권한 및 `ETag` 판정 | L0 core |
+| `internal/auth/store`, `internal/budget/store`, `internal/letters/store`, `internal/world/store` | 각 도메인의 Postgres 트랜잭션, `SELECT ... FOR UPDATE SKIP LOCKED`, 자문 락, `lease_generation` 펜싱, 워커 실행(`world/store.SeedWorld`, `letters/store.ResumeBudgetHolds`) | L1 shell |
+| `internal/genai/gemini` | 답장 생성(멀티모달 비전 포함)과 월드 틱이 공유하는 `*http.Client` 재사용, 예산 예약 확인 후 Gemini Flex 호출 및 실패 시 `status='failed'`·오류 코드 기록 | L1 shell |
+| `internal/photos/objectstore` | OCI Object Storage(`heyagent-photos`) S3 호환 읽기·쓰기·삭제 대기열 클라이언트 및 `Store` 래퍼 | L1 shell |
+| `internal/db` | `pgxpool` 연결 관리 및 `pg_advisory_xact_lock` 기반 내장 SQL 마이그레이션 러너(도메인 임포트 금지) | L1 shell |
+| `internal/httpapi` | 라우팅, JSON/멀티모달 디코딩·인코딩, 세션·CSRF(`Origin`) 미들웨어, `pgx`/`db` 직접 접근 없는 안전한 오류·상태 코드(`401`/`403`/`404`/`409`/`503`) 매핑 | L2 shell |
+| `cmd/heyagent`, `cmd/doclint` | 환경 변수·시각·시그널 조립 및 워커 기동, OKF/참조 린터 | L3 root |
 
 ## 저장할 데이터와 핵심 불변식 <a id="data-model"></a>
 

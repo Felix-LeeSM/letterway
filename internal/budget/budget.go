@@ -2,7 +2,38 @@ package budget
 
 import "errors"
 
-var ErrLimit = errors.New("budget unavailable")
+type ErrorCode string
+
+const (
+	ErrCodeBudget  ErrorCode = "E_BUDGET"
+	ErrCodeTimeout ErrorCode = "E_TIMEOUT"
+)
+
+var (
+	ErrLimit           = errors.New("budget unavailable")
+	ErrInvalidSettings = errors.New("invalid budget settings")
+)
+
+type Settings struct {
+	Limit  int64
+	Models []string
+	Paused bool
+}
+
+func ValidateSettings(limit *int64, models []string, paused *bool, activeModel string) (Settings, error) {
+	if limit == nil || paused == nil || models == nil || *limit < 0 || len(models) > 1 {
+		return Settings{}, ErrInvalidSettings
+	}
+	if len(models) == 1 && (models[0] == "" || models[0] != activeModel) {
+		return Settings{}, ErrInvalidSettings
+	}
+	if !*paused && len(models) == 0 {
+		return Settings{}, ErrInvalidSettings
+	}
+	copied := make([]string, len(models))
+	copy(copied, models)
+	return Settings{Limit: *limit, Models: copied, Paused: *paused}, nil
+}
 
 // Rates are microdollars per million tokens; Level selects Gemini 4 thinkingLevel with combined maxOutputTokens.
 type Price struct {
