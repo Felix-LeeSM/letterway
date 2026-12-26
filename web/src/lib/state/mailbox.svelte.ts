@@ -4,19 +4,18 @@ import {
 	cityTimeLine,
 	formatArrivalLabel,
 	type InboxThread,
-	type Penpal,
-	type ProfileData
+	type Penpal
 } from '#lib/domain/mail.ts';
+import { type ApiClient, apiClient } from '#lib/platform/apiClient.ts';
 import {
 	clearStoredDrafts,
 	type DraftStorage,
 	readAccountDrafts
 } from '#lib/platform/draftStorage.ts';
-import { type ApiClient, api } from '#lib/platform/http.ts';
 import { passkey } from '#lib/platform/passkey.ts';
 
 export type MailboxDeps = {
-	api: ApiClient;
+	client: ApiClient;
 	passkey: (code: string) => Promise<Account>;
 	nowIso: () => string;
 	takeInvite: () => string;
@@ -42,7 +41,22 @@ export type DraftCardView = {
 	cityTime: string;
 };
 
-export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
+export function createMailboxState(deps: Partial<MailboxDeps> = {}) {
+	const client = deps.client ?? apiClient;
+	const resolved: MailboxDeps = {
+		client,
+		passkey: deps.passkey ?? ((code) => passkey(code, client.auth)),
+		nowIso: deps.nowIso ?? (() => new Date().toISOString()),
+		takeInvite:
+			deps.takeInvite ??
+			(() => (typeof window === 'undefined' ? '' : (window.takeInvite?.() ?? ''))),
+		isFileProtocol:
+			deps.isFileProtocol ??
+			(() => typeof location !== 'undefined' && location.protocol === 'file:'),
+		storage: deps.storage,
+		notify: deps.notify ?? (() => undefined)
+	};
+
 	let account = $state<Account>();
 	let authScreen = $state<'landing' | 'login'>('landing');
 	let landingPreview = $state(false);
@@ -62,7 +76,7 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 	let drafts = $state<Record<string, string>>({});
 	let myInterests = $state<string[]>([]);
 	let saving = $state(false);
-	let clockIso = $state(deps.nowIso());
+	let clockIso = $state(resolved.nowIso());
 
 	const activeChatIds = $derived(new Set(threads.map((t) => t.personaId)));
 	const draftCards = $derived<DraftCardView[]>(
@@ -111,12 +125,12 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 	);
 
 	function refreshDrafts(): void {
-		drafts = account ? readAccountDrafts(account.id, deps.storage) : {};
+		drafts = account ? readAccountDrafts(account.id, resolved.storage) : {};
 	}
 
 	async function loadAlertsCount(): Promise<void> {
 		try {
-			const res = await deps.api<{ unread: number }>('notifications');
+			const res = await resolved.client.notifications.list();
 			unreadNotices = res?.unread ?? 0;
 		} catch {
 			unreadNotices = 0;
@@ -125,7 +139,7 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 
 	async function loadMyInterests(): Promise<void> {
 		try {
-			const res = await deps.api<Partial<ProfileData> | null>('profile');
+			const res = await resolved.client.profile.get();
 			myInterests = res?.interests ?? [];
 		} catch {
 			myInterests = [];
@@ -135,10 +149,10 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 	async function load(): Promise<void> {
 		try {
 			const [list, mail] = await Promise.all([
-				deps.api<Penpal[]>('people'),
-				deps.api<InboxThread[]>('inbox')
+				resolved.client.mail.listPeople(),
+				resolved.client.mail.listInbox()
 			]);
-			clockIso = deps.nowIso();
+			clockIso = resolved.nowIso();
 			people = list ?? [];
 			threads = mail ?? [];
 			refreshDrafts();
@@ -150,19 +164,19 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 	}
 
 	async function init(): Promise<void> {
-		code = deps.takeInvite();
+		code = resolved.takeInvite();
 		if (code) {
 			authScreen = 'login';
 		}
 		try {
-			if (deps.isFileProtocol()) {
+			if (resolved.isFileProtocol()) {
 				return;
 			}
 			if (code) {
-				const info = await deps.api<{ recovery: boolean }>('auth/codes/preview', 'POST', { code });
+				const info = await resolved.client.auth.previewCode(code);
 				recovery = info.recovery;
 			} else {
-				account = await deps.api<Account>('session');
+				account = await resolved.client.auth.getSession();
 				await load();
 			}
 		} catch {
@@ -179,9 +193,7 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 		pending = true;
 		error = '';
 		try {
-			const info = await deps.api<{ recovery: boolean }>('auth/codes/preview', 'POST', {
-				code: trimmed
-			});
+			const info = await resolved.client.auth.previewCode(trimmed);
 			code = trimmed;
 			recovery = info.recovery;
 			authScreen = 'login';
@@ -197,12 +209,12 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 		pending = true;
 		error = '';
 		try {
-			account = await deps.passkey(code);
+			account = await resolved.passkey(code);
 			code = '';
 			recovery = false;
 			tab = '우편함';
 			await load();
-			deps.notify('우편함을 열었어요');
+			resolved.notify('우편함을 열었어요');
 		} catch {
 			error = '패스키를 확인하지 못했어요. 기기에서 다시 시도해 주세요.';
 		} finally {
@@ -212,8 +224,8 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 
 	async function logout(): Promise<void> {
 		try {
-			await deps.api('auth/logout', 'POST');
-			clearStoredDrafts(account?.id, deps.storage);
+			await resolved.client.auth.logout();
+			clearStoredDrafts(account?.id, resolved.storage);
 			account = undefined;
 			people = [];
 			threads = [];
@@ -230,7 +242,7 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 			error = '';
 			tab = '우편함';
 			authScreen = 'login';
-			deps.notify('로그아웃했어요');
+			resolved.notify('로그아웃했어요');
 		} catch {
 			error = '로그아웃을 완료하지 못했어요.';
 		}
@@ -243,14 +255,19 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 		saving = true;
 		const desired = !person.favourite;
 		try {
-			await deps.api(
-				`people/${encodeURIComponent(person.id)}/favourite`,
-				person.favourite ? 'DELETE' : 'PUT'
+			await resolved.client.mail.setFavourite(person.id, desired);
+			people = people.map((item) =>
+				item.id === person.id ? { ...item, favourite: desired } : item
 			);
-			person.favourite = desired;
-			deps.notify(desired ? '즐겨찾기에 담았어요' : '즐겨찾기에서 뺐어요');
+			if (selected?.id === person.id) {
+				selected = { ...selected, favourite: desired };
+			}
+			if (current?.id === person.id) {
+				current = { ...current, favourite: desired };
+			}
+			resolved.notify(desired ? '즐겨찾기에 담았어요' : '즐겨찾기에서 뺐어요');
 		} catch {
-			deps.notify('즐겨찾기를 변경하지 못했어요.');
+			resolved.notify('즐겨찾기를 변경하지 못했어요.');
 		} finally {
 			saving = false;
 		}
@@ -269,7 +286,7 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 	function openThreadById(personaId: string): void {
 		const target = people.find((p) => p.id === personaId);
 		if (!target) {
-			deps.notify('상대 정보를 불러오지 못했어요');
+			resolved.notify('상대 정보를 불러오지 못했어요');
 			return;
 		}
 		alertsOpen = false;
@@ -401,16 +418,5 @@ export function createMailboxState(deps: MailboxDeps = defaultMailboxDeps()) {
 		toggleFavourite,
 		selectTab,
 		openThreadById
-	};
-}
-
-function defaultMailboxDeps(): MailboxDeps {
-	return {
-		api,
-		passkey,
-		nowIso: () => new Date().toISOString(),
-		takeInvite: () => (typeof window === 'undefined' ? '' : (window.takeInvite?.() ?? '')),
-		isFileProtocol: () => typeof location !== 'undefined' && location.protocol === 'file:',
-		notify: () => undefined
 	};
 }

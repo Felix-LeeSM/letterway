@@ -1,6 +1,16 @@
-export type ApiClient = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
+export class ApiError extends Error {
+	readonly status: number;
 
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+	constructor(status: number, message = '요청을 완료하지 못했어요.') {
+		super(message);
+		this.name = 'ApiError';
+		this.status = status;
+	}
+}
+
+export type HttpTransport = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
+
+export async function httpRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
 	const form = body instanceof FormData;
 	const response = await fetch(`/api/${path}`, {
 		method,
@@ -11,7 +21,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
 		body: form ? body : JSON.stringify(body)
 	});
 	if (!response.ok) {
-		throw new Error('요청을 완료하지 못했어요.');
+		throw new ApiError(response.status);
 	}
 	return response.status === 204 ? (undefined as T) : response.json();
 }

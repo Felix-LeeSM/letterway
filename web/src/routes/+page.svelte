@@ -2,7 +2,7 @@
 import { onMount } from 'svelte';
 import ToastHost from '#lib/components/ui/ToastHost.svelte';
 import { TAB_ORDER } from '#lib/domain/mail.ts';
-import { api } from '#lib/platform/http.ts';
+import { apiClient } from '#lib/platform/apiClient.ts';
 import { passkey } from '#lib/platform/passkey.ts';
 import AdminDashboardScreen from '#lib/screens/AdminDashboardScreen.svelte';
 import BottomNav from '#lib/screens/BottomNav.svelte';
@@ -21,8 +21,8 @@ import { prefersReducedMotion } from '#lib/ui/motion.ts';
 import { toast } from '#lib/ui/toast.svelte.ts';
 
 const mail = createMailboxState({
-	api,
-	passkey,
+	client: apiClient,
+	passkey: (code) => passkey(code, apiClient.auth),
 	nowIso: () => new Date().toISOString(),
 	takeInvite: () => window.takeInvite?.() ?? '',
 	isFileProtocol: () => location.protocol === 'file:',

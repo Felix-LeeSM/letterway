@@ -5,17 +5,17 @@ import {
 	formatTimeDiffFromSeoul,
 	type ThreadDetail
 } from '#lib/domain/mail.ts';
+import { type ApiClient, apiClient } from '#lib/platform/apiClient.ts';
 import {
 	clearDraft,
 	type DraftStorage,
 	readDraft,
 	writeDraft
 } from '#lib/platform/draftStorage.ts';
-import { type ApiClient, api } from '#lib/platform/http.ts';
 import { downsize } from '#lib/platform/imageResize.ts';
 
 export type ThreadDeps = {
-	api: ApiClient;
+	client: ApiClient;
 	nowIso: () => string;
 	resizeImage: (file: File) => Promise<Blob>;
 	storage?: DraftStorage | null;
@@ -23,7 +23,7 @@ export type ThreadDeps = {
 
 export function createThreadState(deps: Partial<ThreadDeps> = {}) {
 	const resolved: ThreadDeps = {
-		api: deps.api ?? api,
+		client: deps.client ?? apiClient,
 		nowIso: deps.nowIso ?? (() => new Date().toISOString()),
 		resizeImage: deps.resizeImage ?? downsize,
 		storage: deps.storage
@@ -76,7 +76,7 @@ export function createThreadState(deps: Partial<ThreadDeps> = {}) {
 	async function load(personaId: string): Promise<boolean> {
 		const request = ++version;
 		try {
-			const result = await resolved.api<ThreadDetail>(`threads/${personaId}`);
+			const result = await resolved.client.mail.getThread(personaId);
 			if (request !== version) {
 				return false;
 			}
@@ -86,7 +86,7 @@ export function createThreadState(deps: Partial<ThreadDeps> = {}) {
 			error = '';
 			const last = result.letters.at(-1);
 			if (last && result.letters.some((letter) => letter.from === 'persona' && !letter.read)) {
-				await resolved.api(`threads/${personaId}/read/${last.id}`, 'PUT');
+				await resolved.client.mail.markThreadRead(personaId, last.id);
 			}
 			return true;
 		} catch {
@@ -104,13 +104,8 @@ export function createThreadState(deps: Partial<ThreadDeps> = {}) {
 		text: string,
 		blobs: Blob[]
 	): Promise<{ ok: boolean; error: string }> {
-		const body = new FormData();
-		body.set('text', new Blob([text], { type: 'text/plain' }), 'letter.txt');
-		for (const blob of blobs) {
-			body.append('photos', blob, 'attachment.jpg');
-		}
 		try {
-			await resolved.api(`threads/${personaId}`, 'POST', body);
+			await resolved.client.mail.sendLetter(personaId, text, blobs);
 			removeDraft(accountId, personaId);
 			return { ok: true, error: '' };
 		} catch {

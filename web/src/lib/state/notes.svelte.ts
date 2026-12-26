@@ -1,14 +1,14 @@
 import type { NoteEntry } from '#lib/domain/mail.ts';
-import { type ApiClient, api } from '#lib/platform/http.ts';
+import { type ApiClient, apiClient } from '#lib/platform/apiClient.ts';
 
 export type NotesDeps = {
-	api: ApiClient;
+	client: ApiClient;
 	notify: (message: string) => void;
 };
 
 export function createNotesState(deps: Partial<NotesDeps> = {}) {
 	const resolved: NotesDeps = {
-		api: deps.api ?? api,
+		client: deps.client ?? apiClient,
 		notify: deps.notify ?? (() => undefined)
 	};
 	let saved = $state<NoteEntry[]>([]);
@@ -20,7 +20,7 @@ export function createNotesState(deps: Partial<NotesDeps> = {}) {
 	async function loadSaved(): Promise<void> {
 		const req = ++version;
 		try {
-			const list = (await resolved.api<NoteEntry[]>('notes')) ?? [];
+			const list = (await resolved.client.notes.listSaved()) ?? [];
 			if (req === version) {
 				saved = list;
 			}
@@ -36,7 +36,7 @@ export function createNotesState(deps: Partial<NotesDeps> = {}) {
 		error = '';
 		entry = undefined;
 		try {
-			const loaded = await resolved.api<NoteEntry>(`notes/${noteId}`);
+			const loaded = await resolved.client.notes.getById(noteId);
 			if (req === version) {
 				entry = loaded;
 			}
@@ -55,7 +55,7 @@ export function createNotesState(deps: Partial<NotesDeps> = {}) {
 		error = '';
 		const nextSaved = !note.saved;
 		try {
-			await resolved.api(`notes/${note.id}`, note.saved ? 'DELETE' : 'PUT');
+			await resolved.client.notes.setSaved(note.id, nextSaved);
 			note.saved = nextSaved;
 			resolved.notify(nextSaved ? '표현 노트에 저장했어요' : '표현 노트에서 뺐어요');
 			if (reloadList) {
@@ -75,7 +75,7 @@ export function createNotesState(deps: Partial<NotesDeps> = {}) {
 		busy = true;
 		error = '';
 		try {
-			await resolved.api(`notes/${note.id}`, 'DELETE');
+			await resolved.client.notes.setSaved(note.id, false);
 			saved = saved.filter((item) => item.id !== note.id);
 			resolved.notify('표현 노트에서 뺐어요');
 		} catch {

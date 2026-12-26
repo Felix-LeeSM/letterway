@@ -1,14 +1,14 @@
 import { filterNotifications, type NoticeItem } from '#lib/domain/mail.ts';
-import { type ApiClient, api } from '#lib/platform/http.ts';
+import { type ApiClient, apiClient } from '#lib/platform/apiClient.ts';
 
 export type NotificationsDeps = {
-	api: ApiClient;
+	client: ApiClient;
 	notify: (message: string) => void;
 };
 
 export function createNotificationsState(deps: Partial<NotificationsDeps> = {}) {
 	const resolved: NotificationsDeps = {
-		api: deps.api ?? api,
+		client: deps.client ?? apiClient,
 		notify: deps.notify ?? (() => undefined)
 	};
 	let items = $state<NoticeItem[]>([]);
@@ -23,7 +23,7 @@ export function createNotificationsState(deps: Partial<NotificationsDeps> = {}) 
 	async function load(onChange?: (unread: number) => void): Promise<void> {
 		error = '';
 		try {
-			const res = await resolved.api<{ items: NoticeItem[]; unread: number }>('notifications');
+			const res = await resolved.client.notifications.list();
 			items = res.items ?? [];
 			unreadCount = res.unread ?? 0;
 			onChange?.(unreadCount);
@@ -40,7 +40,7 @@ export function createNotificationsState(deps: Partial<NotificationsDeps> = {}) 
 		}
 		busy = true;
 		try {
-			await resolved.api(`notifications/${encodeURIComponent(item.id)}`, 'PUT');
+			await resolved.client.notifications.markRead(item.id);
 			await load(onChange);
 		} catch {
 			error = '읽음 표시를 하지 못했어요.';
@@ -56,7 +56,7 @@ export function createNotificationsState(deps: Partial<NotificationsDeps> = {}) 
 		busy = true;
 		error = '';
 		try {
-			await resolved.api('notifications/read-all', 'PUT');
+			await resolved.client.notifications.markAllRead();
 			await load(onChange);
 			resolved.notify('모든 알림을 읽음으로 표시했어요');
 		} catch {

@@ -12,16 +12,18 @@ import {
 } from '#lib/domain/operator.ts';
 import { dueAt } from '#lib/domain/timeline.ts';
 import { describeWorldRuntime } from '#lib/domain/worldStatus.ts';
-import { type ApiClient, api } from '#lib/platform/http.ts';
+import { type AdminSettingsInput, type ApiClient, apiClient } from '#lib/platform/apiClient.ts';
 
 export type OperatorDeps = {
-	api: ApiClient;
+	client: ApiClient;
 	notify: (message: string) => void;
 };
 
+const CONTROL_ERROR = '처리하지 못했어요. 현재 설정과 작업 상태를 확인해 주세요.';
+
 export function createOperatorState(deps: Partial<OperatorDeps> = {}) {
 	const resolved: OperatorDeps = {
-		api: deps.api ?? api,
+		client: deps.client ?? apiClient,
 		notify: deps.notify ?? (() => undefined)
 	};
 	let report = $state<AdminReport>();
@@ -95,8 +97,8 @@ export function createOperatorState(deps: Partial<OperatorDeps> = {}) {
 		busy = true;
 		try {
 			const [nextReport, nextCalls] = await Promise.all([
-				resolved.api<AdminReport>('admin/world-status'),
-				resolved.api<AdminCall[]>('admin/llm-calls')
+				resolved.client.admin.getWorldStatus(),
+				resolved.client.admin.listLlmCalls()
 			]);
 			report = nextReport;
 			calls = nextCalls ?? [];
@@ -112,37 +114,69 @@ export function createOperatorState(deps: Partial<OperatorDeps> = {}) {
 		}
 	}
 
-	async function runControl(
-		path: string,
-		body?: object,
-		method = 'POST',
-		successText?: string
-	): Promise<{ code?: string; error?: string }> {
+	async function issueInvite(): Promise<{ code?: string; error?: string }> {
 		if (actionBusy) {
 			return {};
 		}
 		actionBusy = true;
 		try {
-			const result = await resolved.api<{ code?: string } | undefined>(
-				`admin/${path}`,
-				method,
-				body
-			);
-			if (result?.code) {
-				resolved.notify('일회용 링크를 발급했어요');
-				return { code: result.code };
-			}
-			if (successText) {
-				resolved.notify(successText);
-			}
-			await reload();
-			return {};
+			const result = await resolved.client.admin.issueInvite();
+			resolved.notify('일회용 링크를 발급했어요');
+			return { code: result.code };
 		} catch {
-			return { error: '처리하지 못했어요. 현재 설정과 작업 상태를 확인해 주세요.' };
+			return { error: CONTROL_ERROR };
 		} finally {
 			actionBusy = false;
 		}
 	}
+
+	async function issueRecovery(user: string): Promise<{ code?: string; error?: string }> {
+		if (actionBusy) {
+			return {};
+		}
+		actionBusy = true;
+		try {
+			const result = await resolved.client.admin.issueRecoveryCode(user);
+			resolved.notify('일회용 링크를 발급했어요');
+			return { code: result.code };
+		} catch {
+			return { error: CONTROL_ERROR };
+		} finally {
+			actionBusy = false;
+		}
+	}
+
+	async function runMutation(
+		action: () => Promise<void>,
+		successText: string
+	): Promise<{ error?: string }> {
+		if (actionBusy) {
+			return {};
+		}
+		actionBusy = true;
+		try {
+			await action();
+			resolved.notify(successText);
+			await reload();
+			return {};
+		} catch {
+			return { error: CONTROL_ERROR };
+		} finally {
+			actionBusy = false;
+		}
+	}
+
+	const saveSettings = (settings: AdminSettingsInput) =>
+		runMutation(() => resolved.client.admin.updateSettings(settings), '예산 설정을 저장했어요');
+
+	const retryJob = (jobId: string) =>
+		runMutation(
+			() => resolved.client.admin.retryReplyJob(jobId),
+			'답장 작업을 재시도 큐에 올렸어요'
+		);
+
+	const abandonJob = (jobId: string) =>
+		runMutation(() => resolved.client.admin.abandonReplyJob(jobId), '답장 작업을 포기 처리했어요');
 
 	async function togglePersonaPause(personaId: string, currentlyPaused: boolean): Promise<void> {
 		if (actionBusy) {
@@ -151,7 +185,7 @@ export function createOperatorState(deps: Partial<OperatorDeps> = {}) {
 		actionBusy = true;
 		error = '';
 		try {
-			await resolved.api(`admin/world/${personaId}/pause`, 'PATCH', { paused: !currentlyPaused });
+			await resolved.client.admin.setPersonaPaused(personaId, !currentlyPaused);
 			resolved.notify(currentlyPaused ? '캐릭터 월드를 재개했어요' : '캐릭터 월드를 정지했어요');
 			await reload('월드 관측 데이터를 불러오지 못했어요.');
 		} catch {
@@ -168,7 +202,7 @@ export function createOperatorState(deps: Partial<OperatorDeps> = {}) {
 		actionBusy = true;
 		error = '';
 		try {
-			await resolved.api(`admin/world/${personaId}/tick`, 'POST');
+			await resolved.client.admin.triggerPersonaTick(personaId);
 			resolved.notify('수동 1회 실행을 요청했어요');
 			await reload('월드 관측 데이터를 불러오지 못했어요.');
 		} catch {
@@ -261,7 +295,11 @@ export function createOperatorState(deps: Partial<OperatorDeps> = {}) {
 			return densityCounts;
 		},
 		reload,
-		runControl,
+		issueInvite,
+		issueRecovery,
+		saveSettings,
+		retryJob,
+		abandonJob,
 		togglePersonaPause,
 		triggerManualTick
 	};

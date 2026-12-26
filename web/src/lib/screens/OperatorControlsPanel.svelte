@@ -12,16 +12,28 @@ import type { AdminReport } from '#lib/domain/operator.ts';
 interface Props {
 	data: AdminReport;
 	busy: boolean;
-	onAction: (
-		path: string,
-		body?: object,
-		method?: string,
-		successText?: string
-	) => Promise<{ code?: string; error?: string }>;
+	onIssueInvite: () => Promise<{ code?: string; error?: string }>;
+	onIssueRecovery: (user: string) => Promise<{ code?: string; error?: string }>;
+	onSaveSettings: (settings: {
+		limit: number;
+		models: string[];
+		paused: boolean;
+	}) => Promise<{ error?: string }>;
+	onRetryJob: (jobId: string) => Promise<{ error?: string }>;
+	onAbandonJob: (jobId: string) => Promise<{ error?: string }>;
 	onOpenWorld?: () => void;
 }
 
-let { data, busy, onAction, onOpenWorld }: Props = $props();
+let {
+	data,
+	busy,
+	onIssueInvite,
+	onIssueRecovery,
+	onSaveSettings,
+	onRetryJob,
+	onAbandonJob,
+	onOpenWorld
+}: Props = $props();
 
 const uid = $props.id();
 const limitId = `${uid}-limit`;
@@ -35,18 +47,22 @@ let user = $state('');
 let link = $state('');
 let error = $state('');
 
-async function act(
-	path: string,
-	body?: object,
-	method = 'POST',
-	successText?: string
-): Promise<void> {
+async function runCodeAction(fn: () => Promise<{ code?: string; error?: string }>): Promise<void> {
 	link = '';
 	error = '';
-	const res = await onAction(path, body, method, successText);
+	const res = await fn();
 	if (res.code) {
 		link = `${location.origin}/#code=${res.code}`;
 	}
+	if (res.error) {
+		error = res.error;
+	}
+}
+
+async function runMutation(fn: () => Promise<{ error?: string }>): Promise<void> {
+	link = '';
+	error = '';
+	const res = await fn();
 	if (res.error) {
 		error = res.error;
 	}
@@ -66,7 +82,7 @@ async function act(
 	<fieldset disabled={busy} class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
 		<div class="grid min-w-0 gap-2.5">
 			<h3 class="text-caption font-bold text-ink-2">일회용 링크</h3>
-			<Button class="min-h-11 w-full rounded-tile text-sm" onclick={() => void act('invites')}>
+			<Button class="min-h-11 w-full rounded-tile text-sm" onclick={() => void runCodeAction(onIssueInvite)}>
 				초대 발급 · 24시간
 			</Button>
 			<NativeSelect
@@ -85,7 +101,7 @@ async function act(
 			<Button
 				class="min-h-11 w-full rounded-tile text-sm"
 				disabled={!user}
-				onclick={() => void act('recovery-codes', { user })}
+				onclick={() => void runCodeAction(() => onIssueRecovery(user))}
 			>
 				복구 링크 발급 · 15분
 			</Button>
@@ -104,15 +120,12 @@ async function act(
 			class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border-t border-hairline pt-4"
 			onsubmit={(e) => {
 				e.preventDefault();
-				void act(
-					'settings',
-					{
+				void runMutation(() =>
+					onSaveSettings({
 						limit: Math.round(limit * 1_000_000),
 						models: model.trim() ? [model.trim()] : [],
 						paused
-					},
-					'PATCH',
-					'예산 설정을 저장했어요'
+					})
 				);
 			}}
 		>
@@ -150,8 +163,7 @@ async function act(
 						<Button
 							size="sm"
 							class="rounded-tile px-2.5 text-micro"
-							onclick={() =>
-								void act(`reply-jobs/${j.id}/retry`, undefined, 'POST', '답장 작업을 재시도 큐에 올렸어요')}
+							onclick={() => void runMutation(() => onRetryJob(j.id))}
 						>
 							재시도
 						</Button>
@@ -161,7 +173,7 @@ async function act(
 							class="rounded-tile px-2.5 text-micro"
 							onclick={() => {
 								if (window.confirm('이번 묶음의 답장을 포기하고 다음 편지로 넘어갈까요?')) {
-									void act(`reply-jobs/${j.id}/abandon`, undefined, 'POST', '답장 작업을 포기 처리했어요');
+									void runMutation(() => onAbandonJob(j.id));
 								}
 							}}
 						>

@@ -162,6 +162,7 @@ onMount(() => {
 									<span class="text-micro font-semibold text-ink-3 tnum">{d.count}</span>
 									<div class="flex h-20 w-full items-end justify-center">
 										<span
+											role="img"
 											class="h-(--h) w-full max-w-8 rounded-t-sm {d.count > 0 ? 'bg-accent/85' : 'bg-tile'}"
 											style="--h: {d.heightPct}%"
 											aria-label="{d.day} {d.count}건"
@@ -282,8 +283,11 @@ onMount(() => {
 						<OperatorControlsPanel
 							{data}
 							busy={ctrl.actionBusy}
-							onAction={(path, body, method, successText) =>
-								ctrl.runControl(path, body, method, successText)}
+							onIssueInvite={() => ctrl.issueInvite()}
+							onIssueRecovery={(user) => ctrl.issueRecovery(user)}
+							onSaveSettings={(settings) => ctrl.saveSettings(settings)}
+							onRetryJob={(jobId) => ctrl.retryJob(jobId)}
+							onAbandonJob={(jobId) => ctrl.abandonJob(jobId)}
 							onOpenWorld={() => onNavigate('world')}
 						/>
 					{/key}

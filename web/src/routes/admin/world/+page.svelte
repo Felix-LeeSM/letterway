@@ -3,8 +3,8 @@ import { onMount } from 'svelte';
 import { Button } from '#lib/components/ui/button/index.ts';
 import ToastHost from '#lib/components/ui/ToastHost.svelte';
 import type { Account } from '#lib/domain/mail.ts';
+import { apiClient } from '#lib/platform/apiClient.ts';
 import { clearStoredDrafts } from '#lib/platform/draftStorage.ts';
-import { api } from '#lib/platform/http.ts';
 import WorldTimelineScreen from '#lib/screens/WorldTimelineScreen.svelte';
 import { toast } from '#lib/ui/toast.svelte.ts';
 
@@ -14,7 +14,7 @@ let error = $state('');
 
 async function loadSession(): Promise<void> {
 	try {
-		account = await api<Account>('session');
+		account = await apiClient.auth.getSession();
 	} catch {
 		account = undefined;
 	} finally {
@@ -24,7 +24,7 @@ async function loadSession(): Promise<void> {
 
 async function logout(): Promise<void> {
 	try {
-		await api('auth/logout', 'POST');
+		await apiClient.auth.logout();
 		clearStoredDrafts(account?.id);
 		location.replace('/');
 	} catch {

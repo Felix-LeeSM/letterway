@@ -4,16 +4,16 @@ import {
 	type ProfileData,
 	validateProfileInterests
 } from '#lib/domain/mail.ts';
-import { type ApiClient, api } from '#lib/platform/http.ts';
+import { type ApiClient, apiClient } from '#lib/platform/apiClient.ts';
 
 export type ProfileDeps = {
-	api: ApiClient;
+	client: ApiClient;
 	notify: (message: string) => void;
 };
 
 export function createProfileState(deps: Partial<ProfileDeps> = {}) {
 	const resolved: ProfileDeps = {
-		api: deps.api ?? api,
+		client: deps.client ?? apiClient,
 		notify: deps.notify ?? (() => undefined)
 	};
 	let profile = $state<ProfileData>(emptyProfile());
@@ -25,7 +25,7 @@ export function createProfileState(deps: Partial<ProfileDeps> = {}) {
 		view = 'loading';
 		message = '';
 		try {
-			const current = await resolved.api<Partial<ProfileData> | null>('profile');
+			const current = await resolved.client.profile.get();
 			profile = normalizeProfile(current);
 			view = 'show';
 		} catch {
@@ -46,7 +46,7 @@ export function createProfileState(deps: Partial<ProfileDeps> = {}) {
 				return { ok: false, consumed: false };
 			}
 			const payload: ProfileData = { ...profile, interests: checked.nextInterests };
-			profile = normalizeProfile(await resolved.api<ProfileData>('profile', 'PUT', payload));
+			profile = normalizeProfile(await resolved.client.profile.update(payload));
 			view = 'show';
 			message = '';
 			resolved.notify('프로필을 저장했어요.');

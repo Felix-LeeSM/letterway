@@ -1,22 +1,18 @@
 import type { Account } from '#lib/domain/mail.ts';
-import { api } from './http.ts';
+import { type ApiClient, apiClient } from './apiClient.ts';
 
-export async function passkey(code: string): Promise<Account> {
+export async function passkey(
+	code: string,
+	authClient: ApiClient['auth'] = apiClient.auth
+): Promise<Account> {
 	let credential: Credential | null;
 	if (code) {
-		const options = await api<{ publicKey: PublicKeyCredentialCreationOptionsJSON }>(
-			'auth/register/start',
-			'POST',
-			{ code }
-		);
+		const options = await authClient.startRegistration(code);
 		credential = await navigator.credentials.create({
 			publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey)
 		});
 	} else {
-		const options = await api<{ publicKey: PublicKeyCredentialRequestOptionsJSON }>(
-			'auth/login/start',
-			'POST'
-		);
+		const options = await authClient.startLogin();
 		credential = await navigator.credentials.get({
 			publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey)
 		});
@@ -24,6 +20,6 @@ export async function passkey(code: string): Promise<Account> {
 	if (!(credential instanceof PublicKeyCredential)) {
 		throw new Error('인증을 취소했어요.');
 	}
-	await api('auth/finish', 'POST', credential.toJSON());
-	return api<Account>('session');
+	await authClient.finishPasskey(credential.toJSON());
+	return authClient.getSession();
 }
