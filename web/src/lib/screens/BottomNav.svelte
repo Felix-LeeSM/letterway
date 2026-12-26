@@ -2,6 +2,7 @@
 import { Bookmark, Compass, Mail, UserRound } from '@lucide/svelte';
 import { cubicInOut } from 'svelte/easing';
 import { prefersReducedMotion, Tween } from 'svelte/motion';
+import { Button } from '#lib/components/ui/button/index.ts';
 
 const items = [
 	{ label: '우편함', icon: Mail },
@@ -39,11 +40,12 @@ const position = Tween.of(() => Math.max(0, activeIndex), {
 	{/if}
 	{#each items as item (item.label)}
 		{@const isActive = item.label === activeTab}
-		<button
-			type="button"
-			class="relative flex min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 transition-colors {isActive
+		<Button
+			variant="unstyled"
+			size="none"
+			class="relative flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-micro font-bold transition-colors {isActive
 				? 'text-accent'
-				: 'text-ink-3 hover:text-ink-1'} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+				: 'text-ink-3 hover:text-ink-1'} focus-visible:-outline-offset-2"
 			aria-current={isActive ? 'page' : undefined}
 			onclick={() => onSelect(item.label)}
 		>
@@ -56,6 +58,6 @@ const position = Tween.of(() => Math.max(0, activeIndex), {
 				{/if}
 			</span>
 			<span>{item.label}</span>
-		</button>
+		</Button>
 	{/each}
 </nav>

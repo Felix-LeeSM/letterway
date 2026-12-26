@@ -100,4 +100,4 @@ Decide where every value is computed using three explicit rules:
 | No explicit `any` | Biome `noExplicitAny` | `web/biome.jsonc` |
 | Single modal primitive (`ModalDialog.svelte`) | `git grep` | `scripts/ci/modal-dialog.sh` |
 | Tailwind cascade and zero unallowlisted `<style>` | Shell check | `scripts/ci/tailwind.sh` |
-| Layer imports, `data-slot`, zero raw controls, zero legacy CSS classes, zero arbitrary px/hex utilities | Shell check (added in issue #98) | `scripts/ci/web-arch.sh` |
+| Layer imports, `data-slot`, zero raw controls, zero legacy CSS classes, zero arbitrary px/hex utilities | Shell check | `scripts/ci/web-arch.sh` |
